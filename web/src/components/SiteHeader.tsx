@@ -1,9 +1,22 @@
-import { Link } from 'react-router-dom'
+import { FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { navLinks } from '../data/home'
 import { useCart } from '../context/CartContext'
+import { useWishlist } from '../context/WishlistContext'
+import { CartIcon, HeartIcon } from './Icons'
 
 export default function SiteHeader() {
-  const { cartCount, showToast } = useCart()
+  const navigate = useNavigate()
+  const { cartCount, showToast, openCart } = useCart()
+  const { wishlistCount, openWishlist, closeWishlist } = useWishlist()
+
+  const onSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const input = form.elements.namedItem('q') as HTMLInputElement
+    const q = input.value.trim()
+    navigate(q ? `/shop?q=${encodeURIComponent(q)}` : '/shop')
+  }
 
   return (
     <>
@@ -15,9 +28,10 @@ export default function SiteHeader() {
       <header className="top">
         <div className="wrap top-inner">
           <Link to="/" className="logo" aria-label="My Rare Store home">
-            MY
-            <br />
-            RARE<small>STORE</small>
+            <span className="line">MY</span>
+            <span className="line">
+              RARE<small>STORE</small>
+            </span>
           </Link>
           <nav className="main">
             {navLinks.map((link) => (
@@ -26,25 +40,42 @@ export default function SiteHeader() {
               </Link>
             ))}
           </nav>
-          <div className="search">
-            <input type="search" placeholder="Find something rare..." aria-label="Search products" />
-            <svg viewBox="0 0 24 24">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-4-4" />
-            </svg>
-          </div>
+          <form className="search" onSubmit={onSearch}>
+            <input
+              type="search"
+              name="q"
+              placeholder="Find something rare"
+              aria-label="Search products"
+            />
+            <button type="submit" aria-label="Search">
+              <svg viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-4-4" />
+              </svg>
+            </button>
+          </form>
           <button
             className="btn-surprise"
             type="button"
             onClick={() => showToast('Surprise! A mystery item is on its way')}
           >
-            Surprise Me
+            + Surprise Me
           </button>
-          <button className="icon-btn" type="button" aria-label="Wishlist">
-            ♡
+          <button className="icon-btn" type="button" aria-label="Wishlist" onClick={openWishlist}>
+            <HeartIcon />
+            {wishlistCount > 0 ? <span className="badge">{wishlistCount}</span> : null}
           </button>
-          <button className="icon-btn" type="button" aria-label="Cart">
-            🛒<span className="badge">{cartCount}</span>
+          <button
+            className="icon-btn"
+            type="button"
+            aria-label="Cart"
+            onClick={() => {
+              closeWishlist()
+              openCart()
+            }}
+          >
+            <CartIcon />
+            <span className="badge">{cartCount}</span>
           </button>
         </div>
       </header>

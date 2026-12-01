@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
@@ -7,9 +8,9 @@ import {
   categories,
   chips,
   features,
+  heroSlides,
   occasions,
   products,
-  testimonials,
   trustItems,
 } from '../data/home'
 import '../styles/mockup.css'
@@ -17,7 +18,8 @@ import '../styles/mockup.css'
 export default function HomePage() {
   const { addToCart, showToast, toast } = useCart()
   const [activeChip, setActiveChip] = useState('All')
-  const [liked, setLiked] = useState<Record<string, boolean>>({})
+  const [slide, setSlide] = useState(0)
+  const [paused, setPaused] = useState(false)
 
   const visibleProducts = useMemo(() => {
     if (activeChip === 'All') return products
@@ -25,39 +27,75 @@ export default function HomePage() {
     return products.filter((p) => p.tags.includes(activeChip))
   }, [activeChip])
 
+  const active = heroSlides[slide]
+
+  useEffect(() => {
+    if (paused) return
+    const id = window.setInterval(() => {
+      setSlide((prev) => (prev + 1) % heroSlides.length)
+    }, 5000)
+    return () => window.clearInterval(id)
+  }, [paused])
+
   return (
     <>
       <SiteHeader />
 
-      <section className="hero">
+      <section
+        className="hero"
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        aria-roledescription="carousel"
+        aria-label="Featured collections"
+      >
+        {heroSlides.map((item, index) => (
+          <div
+            key={item.id}
+            className={`hero-bg${index === slide ? ' on' : ''}`}
+            style={{ backgroundImage: `url(${item.image})`, backgroundPosition: item.position }}
+            aria-hidden={index !== slide}
+          />
+        ))}
         <div className="wrap hero-inner">
-          <div>
-            <span className="pill">Trending Now</span>
+          <div className="hero-copy" key={active.id}>
+            <span className="pill">{active.pill}</span>
             <h1>
-              Ordinary
-              <br />
-              ends <em>here.</em>
+              {active.title.map((line) => (
+                <span className="line" key={line}>
+                  {line.split(active.emphasis).map((part, j, parts) => (
+                    <span key={`${line}-${j}`}>
+                      {part}
+                      {j < parts.length - 1 ? <em>{active.emphasis}</em> : null}
+                    </span>
+                  ))}
+                </span>
+              ))}
             </h1>
-            <p>A curated collection of rare, fun and unique finds you won&apos;t get everywhere.</p>
-            <a href="#trending" className="btn-primary">
-              Shop Now →
+            <p>{active.text}</p>
+            <a href={active.href} className="btn-primary">
+              {active.cta}
             </a>
           </div>
           <div className="hero-art">
-            <div className="note">
-              Exclusive
-              <br />
-              Designs ↙
+            <div className="note" aria-hidden="true">
+              {active.note.split('\n').map((line) => (
+                <span className="line" key={line}>
+                  {line}
+                </span>
+              ))}
             </div>
-            <img
-              className="hero-img"
-              src="/images/d2ee435c-e8a6-433b-bb18-21a00cd5057d.webp"
-              alt="Exclusive tumbler designs"
-            />
-            <div className="dots">
-              <i />
-              <i />
-              <i />
+            <div className="dots" role="tablist" aria-label="Hero slides">
+              {heroSlides.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === slide}
+                  aria-label={`Go to slide ${index + 1}`}
+                  className={index === slide ? 'on' : undefined}
+                  onClick={() => setSlide(index)}
+                />
+              ))}
             </div>
           </div>
         </div>
@@ -76,9 +114,10 @@ export default function HomePage() {
       <main className="wrap">
         <div className="welcome">
           <h2>
-            Welcome to
-            <br />
-            My <span>Rare Store!</span>
+            <span className="line">Welcome to</span>
+            <span className="line">
+              My <span>Rare Store!</span>
+            </span>
           </h2>
           <p className="lede">
             Discover a world of unique, fun and hard-to-find products, curated just for you.
@@ -90,19 +129,20 @@ export default function HomePage() {
             <a
               key={cat.title}
               href="#trending"
-              className={`cat ${cat.big ? 'big' : cat.className ?? ''}`}
+              className={`cat ${cat.big ? 'big' : ''}`}
+              style={{ ['--cat-img' as string]: `url(${cat.image})` }}
             >
-              <h3>
-                {cat.title.split('\n').map((line) => (
-                  <span key={line}>
-                    {line}
-                    <br />
-                  </span>
-                ))}
-              </h3>
-              <div className="go">→</div>
-              <div className="emoji">
-                <img src={cat.image} alt="" />
+              <div className="cat-body">
+                <h3>
+                  {cat.title.split('\n').map((line) => (
+                    <span className="line" key={line}>
+                      {line}
+                    </span>
+                  ))}
+                </h3>
+                <span className="go" aria-hidden="true">
+                  →
+                </span>
               </div>
             </a>
           ))}
@@ -113,7 +153,7 @@ export default function HomePage() {
             <div className="eyebrow">Shop our picks</div>
             <h2>Trending Products</h2>
           </div>
-          <a href="#trending">View All →</a>
+          <Link to="/shop">View All →</Link>
         </div>
 
         <div className="chips" role="tablist">
@@ -131,47 +171,35 @@ export default function HomePage() {
 
         <div className="grid" id="products">
           {visibleProducts.map((product) => (
-            <ProductCard
-              key={product.slug}
-              product={product}
-              liked={liked[product.name]}
-              onToggleLike={(name) =>
-                setLiked((prev) => ({ ...prev, [name]: !prev[name] }))
-              }
-            />
+            <ProductCard key={product.slug} product={product} />
           ))}
         </div>
 
         <section className="promo space">
-          <div>
+          <div className="promo-copy">
             <span className="tag">Limited Edition</span>
             <h2>
-              Fresh from
-              <br />
-              another <span>universe</span>
+              <span className="line">Fresh from</span>
+              <span className="line">
+                <span>another</span> universe
+              </span>
             </h2>
-            <p>Astronaut lamps, galaxy projectors and cosmic desk toys.</p>
+            <p>Quirky. Useful. Impossible to ignore.</p>
             <a href="#trending" className="btn-light">
               Explore Collection →
             </a>
           </div>
-          <div className="promo-art">
-            <img src="/images/Banner.png" alt="Astronaut with headphones and LED lamp" />
-          </div>
         </section>
 
         <section className="promo lucky">
-          <div>
+          <div className="promo-copy">
             <h2>
-              Feeling
-              <br />
-              lucky? <span>✱</span>
+              <span className="line">Feeling</span>
+              <span className="line">
+                lucky? <span>✱</span>
+              </span>
             </h2>
-            <p>
-              Can&apos;t decide? Let the universe
-              <br />
-              pick something unexpected for you.
-            </p>
+            <p>Can&apos;t decide? Let the universe pick something unexpected for you.</p>
             <button
               type="button"
               className="btn-red"
@@ -183,29 +211,16 @@ export default function HomePage() {
               Try a Mystery Box →
             </button>
           </div>
-          <div className="promo-art">
-            <img src="/images/4.png" alt="Mystery collectible" />
-          </div>
         </section>
 
-        <section className="occasion-new" id="occasions">
-          <div className="occ-head">
-            <div className="eyebrow">Gifts for every chapter</div>
-            <h2>Shop by Occasion</h2>
-            <p>Find the perfect rare gift for every moment, in India, China and beyond.</p>
-          </div>
-          <div className="occ-grid">
+        <section className="occasion" id="occasions">
+          <h2>Shop by Occasion</h2>
+          <p>Find the perfect rare gift for every moment.</p>
+          <div className="occ-row">
             {occasions.map((occ) => (
-              <a href="#trending" className="occ-card" key={occ.title}>
-                <div className="occ-art" style={{ background: occ.bg }}>
-                  <img src={occ.image} alt="" />
-                </div>
-                <div className="occ-body">
-                  <span className="occ-tag">{occ.tag}</span>
-                  <h3>{occ.title}</h3>
-                  <p>{occ.text}</p>
-                  <span className="occ-go">Shop now →</span>
-                </div>
+              <a href="#trending" className="occ" key={occ.title}>
+                <span aria-hidden="true">{occ.icon}</span>
+                {occ.title}
               </a>
             ))}
           </div>
@@ -213,56 +228,27 @@ export default function HomePage() {
 
         <section className="story">
           <div className="stay">
-            <img src="/images/Produc_banner.webp" alt="Stay weird, stay rare" />
+            <div className="board">
+              STAY WEIRD.
+              <span>STAY RARE.</span>
+            </div>
           </div>
           <div className="our">
             <div className="eyebrow">Our Story</div>
             <h2>
-              More than
-              <br />
-              just <span>a store.</span>
+              <span className="line">More than</span>
+              <span className="line">
+                just <span>a store.</span>
+              </span>
             </h2>
             <p>
               My Rare Store brings together unique products, creative finds and everyday curiosities
               for people who love the uncommon.
             </p>
             <a href="#categories" className="btn-primary">
-              Learn More
+              Learn More →
             </a>
           </div>
-        </section>
-
-        <section className="testi" aria-labelledby="testi-title">
-          <div className="testi-head">
-            <div className="eyebrow">Loved by curious minds</div>
-            <h2 id="testi-title">
-              Stories from our <span>rare</span> collectors
-            </h2>
-          </div>
-          <div className="testi-grid">
-            {testimonials.map((item) => (
-              <article className="tcard" key={item.name}>
-                <span className="qm">“</span>
-                <div className="stars">{item.stars}</div>
-                <p>{item.quote}</p>
-                <div className="who">
-                  <div className="avatar">{item.initials}</div>
-                  <div>
-                    <b>{item.name}</b>
-                    <small>{item.city}</small>
-                  </div>
-                  <span className="tag-bought">{item.bought}</span>
-                </div>
-              </article>
-            ))}
-          </div>
-          <div className="testi-gifts" aria-hidden="true">
-            <img src="/images/download_1.webp" alt="" />
-            <img src="/images/download_8.webp" alt="" />
-          </div>
-          <p className="testi-cta">
-            Bought something rare? <a href="#">Share your story</a>
-          </p>
         </section>
 
         <div className="trust">

@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
+import { CartIcon, HeartIcon } from '../components/Icons'
 import ProductCard from '../components/ProductCard'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
+import { useWishlist } from '../context/WishlistContext'
 import {
   discountPct,
   formatInr,
@@ -18,12 +20,11 @@ export default function ProductPage() {
   const product = getProductBySlug(slug)
   const related = useMemo(() => getRelatedProducts(slug), [slug])
   const { addToCart, toast } = useCart()
+  const { isWishlisted, toggleWishlist } = useWishlist()
 
   const [qty, setQty] = useState(1)
   const [color, setColor] = useState(0)
-  const [wishlisted, setWishlisted] = useState(false)
   const [openPanel, setOpenPanel] = useState<'details' | 'shipping'>('details')
-  const [liked, setLiked] = useState<Record<string, boolean>>({})
 
   if (!product) {
     return <Navigate to="/" replace />
@@ -31,6 +32,7 @@ export default function ProductPage() {
 
   const off = discountPct(product.price, product.mrp)
   const lineTotal = product.price * qty
+  const wishlisted = isWishlisted(product.name)
 
   return (
     <>
@@ -40,7 +42,7 @@ export default function ProductPage() {
         <nav className="crumbs" aria-label="Breadcrumb">
           <Link to="/">Home</Link>
           <span>/</span>
-          <Link to="/#trending">Shop All</Link>
+          <Link to="/shop">Shop All</Link>
           <span>/</span>
           <span>{product.name}</span>
         </nav>
@@ -105,14 +107,15 @@ export default function ProductPage() {
                 className="btn-cart"
                 onClick={() => addToCart(product.name, qty)}
               >
-                Add to Cart — {formatInr(lineTotal)}
+                <CartIcon /> Add to Cart — {formatInr(lineTotal)}
               </button>
               <button
                 type="button"
                 className={`btn-wish${wishlisted ? ' on' : ''}`}
-                onClick={() => setWishlisted((value) => !value)}
+                onClick={() => toggleWishlist(product.name)}
               >
-                {wishlisted ? '♥ Saved' : '♡ Save to wishlist'}
+                <HeartIcon filled={wishlisted} />
+                {wishlisted ? 'Saved' : 'Save to wishlist'}
               </button>
             </div>
 
@@ -162,15 +165,7 @@ export default function ProductPage() {
           </div>
           <div className="grid">
             {related.map((item) => (
-              <ProductCard
-                key={item.slug}
-                product={item}
-                showBadge
-                liked={liked[item.name]}
-                onToggleLike={(name) =>
-                  setLiked((prev) => ({ ...prev, [name]: !prev[name] }))
-                }
-              />
+              <ProductCard key={item.slug} product={item} showBadge />
             ))}
           </div>
         </section>

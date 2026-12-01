@@ -16,10 +16,9 @@ export type Product = {
 
 export const navLinks = [
   { label: 'Discover', href: '/#categories' },
-  { label: 'Shop All', href: '/#trending' },
-  { label: 'New Drops', href: '/#trending' },
-  { label: 'Gifts', href: '/#occasions' },
-  { label: 'Contact', href: '/#footer' },
+  { label: 'Shop All', href: '/shop' },
+  { label: 'New Drops', href: '/shop?filter=New+Arrivals' },
+  { label: 'Gifts', href: '/shop?filter=Gifts' },
 ]
 
 export const features = [
@@ -29,41 +28,74 @@ export const features = [
   { icon: '↺', label: 'Hassle-Free Returns' },
 ]
 
+export const heroSlides = [
+  {
+    id: 'ordinary',
+    image: '/images/Produc_banner.webp',
+    position: '78% center',
+    pill: 'Trending Now',
+    title: ['Ordinary', 'ends here.'],
+    emphasis: 'here.',
+    text: "A curated collection of rare, fun and unique finds you won't get everywhere.",
+    cta: 'Shop Now →',
+    href: '#trending',
+    note: 'Exclusive\nDesigns ↙',
+  },
+  {
+    id: 'universe',
+    image: '/images/Banner.png',
+    position: 'right center',
+    pill: 'Limited Edition',
+    title: ['Fresh from', 'another universe'],
+    emphasis: 'universe',
+    text: 'Astronaut lamps, galaxy projectors and cosmic desk toys that feel out of this world.',
+    cta: 'Explore Collection →',
+    href: '#trending',
+    note: 'Cosmic\nFinds ↙',
+  },
+  {
+    id: 'lucky',
+    image: '/images/4.png',
+    position: '85% center',
+    pill: 'Mystery Drop',
+    title: ['Feeling', 'lucky?'],
+    emphasis: 'lucky?',
+    text: "Can't decide? Let the universe pick something unexpected for you.",
+    cta: 'Try a Mystery Box →',
+    href: '#trending',
+    note: 'Surprise\nInside ↙',
+  },
+]
+
 export const categories = [
   {
     title: 'Drinkware &\nTumblers',
-    image: '/images/Produc_banner.webp',
+    image: '/images/gta-tumbler.webp',
     big: true,
   },
   {
     title: 'Cute\nGadgets',
     image: '/images/2.png',
-    className: 'c1',
   },
   {
     title: 'Home\nDécor',
     image: '/images/3.png',
-    className: 'c2',
   },
   {
     title: 'Tech\nAccessories',
-    image: '/images/7.png',
-    className: 'c3',
+    image: '/images/51wDCqqn2iL._AC_UF1000,1000_QL80_.png',
   },
   {
     title: 'Stationery\n& Gifts',
     image: '/images/6.png',
-    className: 'c4',
   },
   {
     title: 'Lifestyle\nEssentials',
     image: '/images/5.png',
-    className: 'c5',
   },
   {
     title: 'Toys &\nCollectibles',
     image: '/images/4.png',
-    className: 'c6',
   },
 ]
 
@@ -78,12 +110,39 @@ export const chips = [
 
 export const products: Product[] = [
   {
+    slug: 'neon-city-graphic-tumbler',
+    name: 'Neon City Graphic Tumbler (600 ml)',
+    price: 1099,
+    mrp: 1499,
+    bg: 'c-pink',
+    image: '/images/gta-tumbler.webp',
+    tags: ['All', 'New Arrivals', 'Best Sellers', 'Gifts'],
+    category: 'Drinkware',
+    categoryLabel: 'Drinkware · Graphic Tumbler',
+    description:
+      'A bold neon-city print steel tumbler with comic-panel artwork — built for desk days, road trips and rare gifts.',
+    colors: [
+      { name: 'Neon Pink', hex: '#ff4db8' },
+      { name: 'Steel', hex: '#c8c8c8' },
+    ],
+    details: [
+      '600 ml stainless steel tumbler',
+      'Full-wrap graphic print',
+      'Hand wash recommended',
+    ],
+    shipping: [
+      'Dispatched in 1–2 business days',
+      'Free shipping on orders above ₹999',
+      'Easy 7-day returns on unused items',
+    ],
+  },
+  {
     slug: 'ripple-insulated-tumbler-600-ml',
     name: 'Ripple Insulated Tumbler (600 ml)',
     price: 899,
     mrp: 1199,
     bg: 'c-purple',
-    image: '/images/download.webp',
+    image: '/images/ripple-tumbler.webp',
     tags: ['All', 'Best Sellers', 'Under ₹999'],
     category: 'Drinkware',
     categoryLabel: 'Drinkware · Ripple Tumbler',
@@ -110,7 +169,7 @@ export const products: Product[] = [
     price: 1299,
     mrp: 1699,
     bg: 'c-amber',
-    image: '/images/download_1.webp',
+    image: '/images/mushroom-lamp.webp',
     tags: ['All', 'New Arrivals', 'Home & Living', 'Gifts'],
     category: 'Home Décor',
     categoryLabel: 'Home Décor · Night Lamp',
@@ -137,18 +196,18 @@ export const products: Product[] = [
     price: 1499,
     mrp: 1999,
     bg: 'c-pink',
-    image: '/images/download_3.webp',
+    image: '/images/crystal-heart-lamp.jpg',
     tags: ['All', 'Best Sellers', 'Gifts', 'Home & Living'],
     category: 'Home Décor',
     categoryLabel: 'Home Décor · Crystal Lamp',
     description:
-      'A faceted crystal heart lamp with warm color-changing light — made for reading corners and rare gifts.',
+      'A glowing heart lamp with warm fairy-light sparkle — made for reading corners and rare gifts.',
     colors: [
       { name: 'Pink', hex: '#ff6b9d' },
       { name: 'Gold', hex: '#d4a574' },
     ],
     details: [
-      'Color-changing LED crystal heart',
+      'Heart-shaped LED glow lamp',
       'Stable metal base',
       'Perfect anniversary or festive gift',
     ],
@@ -164,7 +223,7 @@ export const products: Product[] = [
     price: 1199,
     mrp: 1499,
     bg: 'c-lime',
-    image: '/images/download_4.webp',
+    image: '/images/dino-night-light.webp',
     tags: ['All', 'New Arrivals', 'Gifts'],
     category: 'Toys',
     categoryLabel: 'Toys · Night Light',
@@ -191,7 +250,7 @@ export const products: Product[] = [
     price: 1999,
     mrp: 2499,
     bg: 'c-rose',
-    image: '/images/download_8.webp',
+    image: '/images/cat-ear-headphones.webp',
     tags: ['All', 'Best Sellers', 'Gifts'],
     category: 'Gadgets',
     categoryLabel: 'Gadgets · Cat Ear Headphones',
@@ -218,14 +277,14 @@ export const products: Product[] = [
     price: 749,
     mrp: 999,
     bg: 'c-blue',
-    image: '/images/download_7.webp',
+    image: '/images/kawaii-water-bottle.webp',
     tags: ['All', 'Under ₹999', 'New Arrivals'],
     category: 'Drinkware',
     categoryLabel: 'Drinkware · Water Bottle',
     description:
       'A bright kawaii water bottle with daisy print — easy to carry and hard to ignore.',
     colors: [
-      { name: 'Pink', hex: '#ff5fa2' },
+      { name: 'Coral', hex: '#e85a4f' },
       { name: 'White', hex: '#ffffff' },
     ],
     details: [
@@ -245,7 +304,7 @@ export const products: Product[] = [
     price: 399,
     mrp: 599,
     bg: 'c-coral',
-    image: '/images/download_6.webp',
+    image: '/images/infinity-cube.webp',
     tags: ['All', 'Under ₹999', 'Best Sellers'],
     category: 'Gadgets',
     categoryLabel: 'Gadgets · Fidget Cube',
@@ -272,7 +331,7 @@ export const products: Product[] = [
     price: 899,
     mrp: 1299,
     bg: 'c-yellow',
-    image: '/images/download_2.webp',
+    image: '/images/star-led-lamp.webp',
     tags: ['All', 'Under ₹999', 'Home & Living'],
     category: 'Home Décor',
     categoryLabel: 'Home Décor · Star Lamp',
@@ -404,78 +463,11 @@ export const products: Product[] = [
 ]
 
 export const occasions = [
-  {
-    tag: '🎂 Celebrate',
-    title: 'Birthday',
-    text: 'Surprises that make the day',
-    bg: '#ffd6e0',
-    image: '/images/download_1.webp',
-  },
-  {
-    tag: '💞 Together',
-    title: 'Anniversary',
-    text: 'Rare pieces for lasting love',
-    bg: '#ffb3d1',
-    image: '/images/download_3.webp',
-  },
-  {
-    tag: '🪔 Festive',
-    title: 'Diwali & Festivals',
-    text: 'Lights, sweets and gifting, Indian style',
-    bg: '#ffd3a1',
-    image: '/images/download_2.webp',
-  },
-  {
-    tag: '🧧 China & Asia',
-    title: 'Lunar New Year',
-    text: 'Good fortune wrapped in every box',
-    bg: '#ffe89a',
-    image: '/images/4.png',
-  },
-  {
-    tag: '🌕 Moon Gifts',
-    title: 'Mid-Autumn Festival',
-    text: 'Moon-inspired lamps and sweet treats',
-    bg: '#c9d6ec',
-    image: '/images/5.png',
-  },
-  {
-    tag: '🛍 Global',
-    title: "Singles' Day 11.11",
-    text: 'Treat yourself, from anywhere in the world',
-    bg: '#e0d2f5',
-    image: '/images/2.png',
-  },
-]
-
-export const testimonials = [
-  {
-    stars: '★★★★★',
-    quote:
-      'I ordered the Astronaut Galaxy Lamp as a surprise for my brother. The packaging was adorable and the lamp is even better in person. Easily my favourite find this year.',
-    initials: 'AS',
-    name: 'Aanya Sharma',
-    city: 'Chandigarh',
-    bought: 'Astronaut Lamp',
-  },
-  {
-    stars: '★★★★★',
-    quote:
-      'Found the Infinity Cube Fidget here after searching everywhere. Fast delivery, great quality, and the Mystery Box is genuinely fun. My desk looks like a little universe now.',
-    initials: 'RK',
-    name: 'Rohan Kapoor',
-    city: 'Ludhiana',
-    bought: 'Mystery Box',
-  },
-  {
-    stars: '★★★★☆',
-    quote:
-      'Gifting from this store always gets a reaction. Everything feels thoughtfully picked, not mass-produced. The Heart Crystal Lamp now lives in my reading corner.',
-    initials: 'MP',
-    name: 'Meera Pandey',
-    city: 'Patiala',
-    bought: 'Crystal Heart Lamp',
-  },
+  { icon: '🎂', title: 'Birthday' },
+  { icon: '💞', title: 'Anniversary' },
+  { icon: '🪔', title: 'Festive' },
+  { icon: '💻', title: 'Work Desk' },
+  { icon: '🏠', title: 'Home Décor' },
 ]
 
 export const trustItems = [

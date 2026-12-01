@@ -1,16 +1,18 @@
 import { Link } from 'react-router-dom'
 import { discountPct, formatInr, type Product } from '../data/home'
 import { useCart } from '../context/CartContext'
+import { useWishlist } from '../context/WishlistContext'
+import { CartIcon, HeartIcon } from './Icons'
 
 type Props = {
   product: Product
-  liked?: boolean
-  onToggleLike?: (name: string) => void
   showBadge?: boolean
 }
 
-export default function ProductCard({ product, liked, onToggleLike, showBadge }: Props) {
+export default function ProductCard({ product, showBadge }: Props) {
   const { addToCart } = useCart()
+  const { isWishlisted, toggleWishlist } = useWishlist()
+  const liked = isWishlisted(product.name)
   const off = discountPct(product.price, product.mrp)
 
   return (
@@ -23,10 +25,10 @@ export default function ProductCard({ product, liked, onToggleLike, showBadge }:
         <button
           className={`heart${liked ? ' on' : ''}`}
           type="button"
-          aria-label={`Save ${product.name}`}
-          onClick={() => onToggleLike?.(product.name)}
+          aria-label={liked ? `Remove ${product.name} from wishlist` : `Save ${product.name}`}
+          onClick={() => toggleWishlist(product.name)}
         >
-          {liked ? '♥' : '♡'}
+          <HeartIcon filled={liked} />
         </button>
       </div>
       <h4>
@@ -38,7 +40,7 @@ export default function ProductCard({ product, liked, onToggleLike, showBadge }:
         {!showBadge && <em>-{off}%</em>}
       </div>
       <button className="add" type="button" onClick={() => addToCart(product.name)}>
-        🛒 Add to Cart
+        <CartIcon /> Add to Cart
       </button>
     </article>
   )
