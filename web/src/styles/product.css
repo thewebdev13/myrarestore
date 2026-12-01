@@ -31,17 +31,16 @@
 .pdp-media {
   border-radius: 22px;
   min-height: 520px;
-  display: grid;
-  place-items: center;
-  padding: 40px;
-  background: linear-gradient(160deg, #f8f2ec, #ead9c8);
+  overflow: hidden;
+  background: #f3eee8;
 }
 
 .pdp-media img {
-  width: min(100%, 420px);
-  height: auto;
-  object-fit: contain;
-  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.12));
+  width: 100%;
+  height: 100%;
+  min-height: 520px;
+  object-fit: cover;
+  object-position: center;
 }
 
 .pdp-cat {
@@ -161,6 +160,17 @@
   font-size: 15px;
   padding: 15px 22px;
   border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-cart svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .btn-cart:hover {
@@ -176,6 +186,17 @@
   padding: 13px 22px;
   border-radius: 999px;
   background: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-wish svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .btn-wish.on {
@@ -259,7 +280,10 @@
 
   .pdp-media {
     min-height: 360px;
-    padding: 28px;
+  }
+
+  .pdp-media img {
+    min-height: 360px;
   }
 }
 
