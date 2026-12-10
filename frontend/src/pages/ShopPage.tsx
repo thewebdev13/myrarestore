@@ -4,7 +4,8 @@ import ProductCard from '../components/ProductCard'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
-import { chips, products } from '../data/home'
+import { chips } from '../data/home'
+import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
 import '../styles/shop.css'
 
@@ -17,10 +18,10 @@ const SORTS = [
 
 type SortId = (typeof SORTS)[number]['id']
 
-const categories = ['All Categories', ...Array.from(new Set(products.map((p) => p.category)))]
-
 export default function ShopPage() {
   const { toast } = useCart()
+  const { products } = useProductCatalog()
+  const categories = ['All Categories', ...Array.from(new Set(products.map((p) => p.category)))]
   const [searchParams, setSearchParams] = useSearchParams()
   const [sort, setSort] = useState<SortId>('featured')
 
@@ -80,7 +81,7 @@ export default function ShopPage() {
     }
 
     return list
-  }, [activeChip, activeCategory, query, sort])
+  }, [activeChip, activeCategory, query, sort, products])
 
   return (
     <>

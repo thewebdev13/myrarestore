@@ -3,16 +3,14 @@ import { CartIcon } from '../components/Icons'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
-import { formatInr, products } from '../data/home'
+import { formatInr } from '../data/home'
+import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
 import '../styles/checkout.css'
 
-function slugFor(name: string) {
-  return products.find((product) => product.name === name)?.slug
-}
-
 export default function CartPage() {
   const { cartItems, cartCount, cartTotal, toast, updateQty, removeFromCart } = useCart()
+  const { products } = useProductCatalog()
   const shipping = cartTotal >= 999 || cartTotal === 0 ? 0 : 99
   const total = cartTotal + shipping
 
@@ -52,7 +50,7 @@ export default function CartPage() {
             <section className="cart-lines" aria-label="Cart items">
               <ul>
                 {cartItems.map((item) => {
-                  const slug = slugFor(item.name)
+                  const slug = products.find((product) => product.name === item.name)?.slug
                   return (
                     <li key={item.name} className="cart-line">
                       {slug ? (

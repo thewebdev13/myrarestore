@@ -6,8 +6,9 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { products, type Product } from '../data/home'
+import type { Product } from '../data/home'
 import { useCart } from './CartContext'
+import { useProductCatalog } from './ProductCatalogContext'
 
 export type WishlistItem = {
   name: string
@@ -43,6 +44,7 @@ function toWishlistItem(product: Product): WishlistItem {
 
 export function WishlistProvider({ children }: { children: ReactNode }) {
   const { addToCart, showToast, closeCart } = useCart()
+  const { products } = useProductCatalog()
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([])
   const [wishlistOpen, setWishlistOpen] = useState(false)
 
@@ -72,7 +74,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
         return [...items, toWishlistItem(product)]
       })
     },
-    [showToast],
+    [products, showToast],
   )
 
   const removeFromWishlist = useCallback((name: string) => {

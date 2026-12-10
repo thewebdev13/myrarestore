@@ -10,13 +10,14 @@ import {
   features,
   heroSlides,
   occasions,
-  products,
   trustItems,
 } from '../data/home'
+import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
 
 export default function HomePage() {
   const { addToCart, showToast, toast } = useCart()
+  const { products } = useProductCatalog()
   const [activeChip, setActiveChip] = useState('All')
   const [slide, setSlide] = useState(0)
   const [paused, setPaused] = useState(false)
@@ -25,7 +26,7 @@ export default function HomePage() {
     if (activeChip === 'All') return products
     if (activeChip === 'Under ₹999') return products.filter((p) => p.price < 999)
     return products.filter((p) => p.tags.includes(activeChip))
-  }, [activeChip])
+  }, [activeChip, products])
 
   const active = heroSlides[slide]
 

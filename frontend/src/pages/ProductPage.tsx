@@ -9,16 +9,21 @@ import { useWishlist } from '../context/WishlistContext'
 import {
   discountPct,
   formatInr,
-  getProductBySlug,
-  getRelatedProducts,
 } from '../data/home'
+import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
 import '../styles/product.css'
 
 export default function ProductPage() {
   const { slug = '' } = useParams()
-  const product = getProductBySlug(slug)
-  const related = useMemo(() => getRelatedProducts(slug), [slug])
+  const { products } = useProductCatalog()
+  const product = products.find((item) => item.slug === slug)
+  const related = useMemo(() => {
+    const others = products.filter((item) => item.slug !== slug)
+    const sameCategory = others.filter((item) => item.category === product?.category)
+    const rest = others.filter((item) => item.category !== product?.category)
+    return [...sameCategory, ...rest].slice(0, 4)
+  }, [products, product?.category, slug])
   const { addToCart, toast } = useCart()
   const { isWishlisted, toggleWishlist } = useWishlist()
 

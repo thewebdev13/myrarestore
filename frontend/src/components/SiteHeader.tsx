@@ -1,4 +1,4 @@
-import { FormEvent } from 'react'
+import { type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { navLinks } from '../data/home'
 import { useCart } from '../context/CartContext'
@@ -28,10 +28,11 @@ export default function SiteHeader() {
       <header className="top">
         <div className="wrap top-inner">
           <Link to="/" className="logo" aria-label="My Rare Store home">
-            <span className="line">MY</span>
+            {/* <span className="line">MY</span>
             <span className="line">
               RARE<small>STORE</small>
-            </span>
+            </span> */}
+            <img src="/logo.jpg" alt="My Rare Store" />
           </Link>
           <nav className="main">
             {navLinks.map((link) => (

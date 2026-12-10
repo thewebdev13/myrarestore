@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { products } from '../data/home'
+import { useProductCatalog } from './ProductCatalogContext'
 
 export type CartItem = {
   name: string
@@ -36,15 +36,8 @@ const FALLBACKS: Record<string, { price: number; image: string }> = {
   'Mystery Box': { price: 999, image: '/images/Mystery_banner.png' },
 }
 
-function resolveProduct(name: string) {
-  const product = products.find((item) => item.name === name)
-  if (product) {
-    return { price: product.price, image: product.image }
-  }
-  return FALLBACKS[name] ?? { price: 0, image: '/images/download.webp' }
-}
-
 export function CartProvider({ children }: { children: ReactNode }) {
+  const { products } = useProductCatalog()
   const [cartItems, setCartItems] = useState<CartItem[]>([])
   const [cartOpen, setCartOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -59,7 +52,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const addToCart = useCallback(
     (name: string, qty = 1) => {
-      const meta = resolveProduct(name)
+      const product = products.find((item) => item.name === name)
+      const meta = product
+        ? { price: product.price, image: product.image }
+        : FALLBACKS[name] ?? { price: 0, image: '/images/download.webp' }
       setCartItems((items) => {
         const existing = items.find((item) => item.name === name)
         if (existing) {
@@ -72,7 +68,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       showToast(qty > 1 ? `Added ${qty} × ${name}` : `Added to cart: ${name}`)
       setCartOpen(true)
     },
-    [showToast],
+    [products, showToast],
   )
 
   const updateQty = useCallback((name: string, qty: number) => {
