@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { apiFetch } from '../api'
+import { apiResourceUrl } from '../api'
+import MediaPicker from '../components/MediaPicker'
 import { products as starterProducts, type Product } from '../data/home'
 import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/admin.css'
@@ -18,6 +21,10 @@ const EMPTY_PRODUCT: Product = {
   colors: [],
   details: [],
   shipping: [],
+  shippingWeightGrams: 500,
+  shippingLengthCm: 20,
+  shippingWidthCm: 15,
+  shippingHeightCm: 10,
 }
 
 async function readError(response: Response) {
@@ -44,7 +51,13 @@ function linesToColors(value: string): Product['colors'] {
   })
 }
 
-export default function AdminProductsPage({ onLogout }: { onLogout: () => Promise<void> }) {
+export default function AdminProductsPage({
+  onLogout,
+  embedded = false,
+}: {
+  onLogout: () => Promise<void>
+  embedded?: boolean
+}) {
   const { products, setProducts, refreshProducts } = useProductCatalog()
   const [draft, setDraft] = useState<Product>(EMPTY_PRODUCT)
   const [editingSlug, setEditingSlug] = useState<string | null>(null)
@@ -55,12 +68,12 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
 
   const loadProducts = useCallback(async () => {
     try {
-      let response = await fetch('/api/products')
+      let response = await apiFetch('/products')
       if (!response.ok) throw new Error(await readError(response))
       let catalog = (await response.json()) as Product[]
 
       if (catalog.length === 0) {
-        const seedResponse = await fetch('/api/admin/products/seed', {
+        const seedResponse = await apiFetch('/admin/products/seed', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(starterProducts),
@@ -68,7 +81,7 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
         if (!seedResponse.ok && seedResponse.status !== 409) {
           throw new Error(await readError(seedResponse))
         }
-        response = await fetch('/api/products')
+        response = await apiFetch('/products')
         if (!response.ok) throw new Error(await readError(response))
         catalog = (await response.json()) as Product[]
       }
@@ -116,10 +129,10 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
     setNotice(null)
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         editingSlug
-          ? `/api/admin/products/${encodeURIComponent(editingSlug)}`
-          : '/api/admin/products',
+          ? `/admin/products/${encodeURIComponent(editingSlug)}`
+          : '/admin/products',
         {
           method: editingSlug ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -151,7 +164,7 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
     setError(null)
     setNotice(null)
     try {
-      const response = await fetch(`/api/admin/products/${encodeURIComponent(product.slug)}`, {
+      const response = await apiFetch(`/admin/products/${encodeURIComponent(product.slug)}`, {
         method: 'DELETE',
       })
       if (!response.ok) throw new Error(await readError(response))
@@ -177,30 +190,12 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
     }
   }
 
-  return (
-    <main className="admin-shell">
-      <header className="admin-topbar">
-        <div>
-          <span className="admin-kicker">MY RARE STORE</span>
-          <h1>Product dashboard</h1>
-        </div>
-        <div className="admin-topbar-actions">
-          <Link to="/" className="admin-back">← Back to storefront</Link>
-          <button type="button" className="admin-secondary-button" onClick={() => void logout()}>
-            Sign out
-          </button>
-        </div>
-      </header>
-
-      <div className="admin-warning" role="note">
-        Admin changes are protected by a signed, HttpOnly session cookie. Sessions expire after
-        one hour.
-      </div>
-
+  const content = (
+    <>
       {error && <div className="admin-alert" role="alert">{error}</div>}
       {notice && <div className="admin-success" role="status">{notice}</div>}
 
-      <div className="admin-layout">
+      <div className={`admin-layout${embedded ? ' admin-layout-embedded' : ''}`}>
         <section className="admin-panel">
           <div className="admin-panel-heading">
             <div>
@@ -276,16 +271,13 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
                   onChange={(event) => setDraft({ ...draft, categoryLabel: event.target.value })}
                 />
               </label>
-              <label>
-                Image path or HTTPS URL
-                <input
-                  required
-                  maxLength={500}
-                  placeholder="/images/product.webp"
+              <div className="admin-media-field">
+                <MediaPicker
+                  label="Product image"
                   value={draft.image}
-                  onChange={(event) => setDraft({ ...draft, image: event.target.value })}
+                  onChange={(image) => setDraft({ ...draft, image })}
                 />
-              </label>
+              </div>
               <label>
                 Image background class
                 <input
@@ -293,6 +285,60 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
                   maxLength={40}
                   value={draft.bg}
                   onChange={(event) => setDraft({ ...draft, bg: event.target.value })}
+                />
+              </label>
+              <label>
+                Package weight (grams)
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  value={draft.shippingWeightGrams ?? 500}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      shippingWeightGrams: Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Package length (cm)
+                <input
+                  required
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  value={draft.shippingLengthCm ?? 20}
+                  onChange={(event) =>
+                    setDraft({ ...draft, shippingLengthCm: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label>
+                Package width (cm)
+                <input
+                  required
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  value={draft.shippingWidthCm ?? 15}
+                  onChange={(event) =>
+                    setDraft({ ...draft, shippingWidthCm: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label>
+                Package height (cm)
+                <input
+                  required
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  value={draft.shippingHeightCm ?? 10}
+                  onChange={(event) =>
+                    setDraft({ ...draft, shippingHeightCm: Number(event.target.value) })
+                  }
                 />
               </label>
             </div>
@@ -379,7 +425,7 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
             <div className="admin-product-list">
               {products.map((product) => (
                 <article className="admin-product" key={product.slug}>
-                  <img src={product.image} alt="" />
+                  <img src={apiResourceUrl(product.image)} alt="" />
                   <div className="admin-product-copy">
                     <strong>{product.name}</strong>
                     <span>{product.category} · ₹{product.price.toLocaleString('en-IN')}</span>
@@ -405,6 +451,30 @@ export default function AdminProductsPage({ onLogout }: { onLogout: () => Promis
           )}
         </section>
       </div>
+    </>
+  )
+
+  if (embedded) return content
+
+  return (
+    <main className="admin-shell">
+      <header className="admin-topbar">
+        <div>
+          <span className="admin-kicker">MY RARE STORE</span>
+          <h1>Product dashboard</h1>
+        </div>
+        <div className="admin-topbar-actions">
+          <Link to="/" className="admin-back">← Back to storefront</Link>
+          <button type="button" className="admin-secondary-button" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </div>
+      </header>
+      <div className="admin-warning" role="note">
+        Admin changes are protected by a signed, HttpOnly session cookie. Sessions expire after
+        one hour.
+      </div>
+      {content}
     </main>
   )
 }

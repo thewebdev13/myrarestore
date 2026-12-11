@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import AdminProductsPage from './AdminProductsPage'
+import { apiFetch } from '../api'
+import AdminDashboardPage from './AdminDashboardPage'
 import '../styles/admin.css'
 
 type AdminUser = {
   id: string
   email: string
-  role: 'admin'
+  role: 'admin' | 'manager'
 }
 
 type AuthStatus = {
@@ -30,7 +31,7 @@ export default function AdminAuthPage() {
 
   const loadStatus = useCallback(async () => {
     try {
-      const response = await fetch('/api/auth/status')
+      const response = await apiFetch('/auth/status')
       if (!response.ok) throw new Error(await responseError(response))
       setStatus((await response.json()) as AuthStatus)
       setError(null)
@@ -53,8 +54,8 @@ export default function AdminAuthPage() {
     const isSetup = status.needsAdminSetup
 
     try {
-      const response = await fetch(
-        isSetup ? '/api/auth/register-admin' : '/api/auth/login',
+      const response = await apiFetch(
+        isSetup ? '/auth/register-admin' : '/auth/login',
         {
           method: 'POST',
           headers: {
@@ -77,12 +78,12 @@ export default function AdminAuthPage() {
   }
 
   const logout = async () => {
-    const response = await fetch('/api/auth/logout', { method: 'POST' })
+    const response = await apiFetch('/auth/logout', { method: 'POST' })
     if (!response.ok) throw new Error(await responseError(response))
     setStatus((current) => (current ? { ...current, user: null } : current))
   }
 
-  if (status?.user) return <AdminProductsPage onLogout={logout} />
+  if (status?.user) return <AdminDashboardPage user={status.user} onLogout={logout} />
 
   return (
     <main className="admin-auth-shell">

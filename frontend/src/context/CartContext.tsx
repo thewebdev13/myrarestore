@@ -9,6 +9,7 @@ import {
 import { useProductCatalog } from './ProductCatalogContext'
 
 export type CartItem = {
+  slug?: string
   name: string
   qty: number
   price: number
@@ -24,7 +25,7 @@ type CartContextValue = {
   openCart: () => void
   closeCart: () => void
   showToast: (message: string) => void
-  addToCart: (name: string, qty?: number) => void
+  addToCart: (name: string, qty?: number, slug?: string) => void
   updateQty: (name: string, qty: number) => void
   removeFromCart: (name: string) => void
   clearCart: () => void
@@ -51,7 +52,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const closeCart = useCallback(() => setCartOpen(false), [])
 
   const addToCart = useCallback(
-    (name: string, qty = 1) => {
+    (name: string, qty = 1, slug?: string) => {
       const product = products.find((item) => item.name === name)
       const meta = product
         ? { price: product.price, image: product.image }
@@ -63,7 +64,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
             item.name === name ? { ...item, qty: item.qty + qty } : item,
           )
         }
-        return [...items, { name, qty, price: meta.price, image: meta.image }]
+        return [...items, { slug, name, qty, price: meta.price, image: meta.image }]
       })
       showToast(qty > 1 ? `Added ${qty} × ${name}` : `Added to cart: ${name}`)
       setCartOpen(true)

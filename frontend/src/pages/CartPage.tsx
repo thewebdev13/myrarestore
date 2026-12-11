@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { apiResourceUrl } from '../api'
+import { apiFetch } from '../api'
 import { CartIcon } from '../components/Icons'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
@@ -11,7 +14,30 @@ import '../styles/checkout.css'
 export default function CartPage() {
   const { cartItems, cartCount, cartTotal, toast, updateQty, removeFromCart } = useCart()
   const { products } = useProductCatalog()
-  const shipping = cartTotal >= 999 || cartTotal === 0 ? 0 : 99
+  const [shippingConfig, setShippingConfig] = useState({
+    enabled: true,
+    flatFeePaise: 9900,
+    freeThresholdPaise: 99900,
+  })
+  useEffect(() => {
+    let active = true
+    apiFetch('/shipping/config')
+      .then(async (response) => {
+        if (!response.ok) return
+        const settings = (await response.json()) as typeof shippingConfig
+        if (active) setShippingConfig(settings)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+  const shipping =
+    !shippingConfig.enabled || cartTotal === 0
+      ? 0
+      : cartTotal >= shippingConfig.freeThresholdPaise / 100
+        ? 0
+        : shippingConfig.flatFeePaise / 100
   const total = cartTotal + shipping
 
   return (
@@ -55,11 +81,11 @@ export default function CartPage() {
                     <li key={item.name} className="cart-line">
                       {slug ? (
                         <Link to={`/product/${slug}`} className="cart-line-img">
-                          <img src={item.image} alt="" />
+                          <img src={apiResourceUrl(item.image)} alt="" />
                         </Link>
                       ) : (
                         <div className="cart-line-img">
-                          <img src={item.image} alt="" />
+                          <img src={apiResourceUrl(item.image)} alt="" />
                         </div>
                       )}
                       <div className="cart-line-info">
@@ -121,7 +147,10 @@ export default function CartPage() {
               {shipping === 0 && cartTotal > 0 ? (
                 <p className="order-note">Free shipping unlocked on this order.</p>
               ) : (
-                <p className="order-note">Free shipping on orders above ₹999.</p>
+                <p className="order-note">
+                  Free shipping on orders above{' '}
+                  {`₹${(shippingConfig.freeThresholdPaise / 100).toLocaleString('en-IN')}`}.
+                </p>
               )}
               <div className="order-row order-total">
                 <span>Total</span>

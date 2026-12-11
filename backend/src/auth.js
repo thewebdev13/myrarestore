@@ -3,7 +3,8 @@ const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 
 const TOKEN_ISSUER = 'myrarestore-api'
-const TOKEN_AUDIENCE = 'myrarestore-admin'
+const ADMIN_TOKEN_AUDIENCE = 'myrarestore-admin'
+const CUSTOMER_TOKEN_AUDIENCE = 'myrarestore-customer'
 const TOKEN_LIFETIME = '1h'
 const BCRYPT_ROUNDS = 12
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), BCRYPT_ROUNDS)
@@ -44,13 +45,13 @@ async function verifyPassword(password, hash) {
   return bcrypt.compare(password, hash || DUMMY_PASSWORD_HASH)
 }
 
-function signAdminToken(user, secret) {
+function signToken(user, secret, audience) {
   return jwt.sign(
     { email: user.email, role: user.role },
     secret,
     {
       algorithm: 'HS256',
-      audience: TOKEN_AUDIENCE,
+      audience,
       expiresIn: TOKEN_LIFETIME,
       issuer: TOKEN_ISSUER,
       subject: String(user.id),
@@ -58,20 +59,31 @@ function signAdminToken(user, secret) {
   )
 }
 
-function verifyAdminToken(token, secret) {
+function verifyToken(token, secret, audience) {
   return jwt.verify(token, secret, {
     algorithms: ['HS256'],
-    audience: TOKEN_AUDIENCE,
+    audience,
     issuer: TOKEN_ISSUER,
   })
 }
+
+const signAdminToken = (user, secret) =>
+  signToken(user, secret, ADMIN_TOKEN_AUDIENCE)
+const verifyAdminToken = (token, secret) =>
+  verifyToken(token, secret, ADMIN_TOKEN_AUDIENCE)
+const signCustomerToken = (user, secret) =>
+  signToken(user, secret, CUSTOMER_TOKEN_AUDIENCE)
+const verifyCustomerToken = (token, secret) =>
+  verifyToken(token, secret, CUSTOMER_TOKEN_AUDIENCE)
 
 module.exports = {
   hashPassword,
   matchesSetupKey,
   normalizeEmail,
   signAdminToken,
+  signCustomerToken,
   validateCredentials,
   verifyAdminToken,
+  verifyCustomerToken,
   verifyPassword,
 }

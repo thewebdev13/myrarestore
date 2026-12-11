@@ -46,6 +46,43 @@
   .search svg { width: 15px; stroke: var(--muted); fill: none; stroke-width: 2; }
   .btn-surprise { background: var(--red); color: #fff; font-weight: 700; font-size: 12px; letter-spacing: .04em; padding: 10px 16px; border-radius: 999px; text-transform: uppercase; white-space: nowrap; flex-shrink: 0; }
   .btn-surprise:hover { background: var(--red-dark); }
+  .account-guest-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .account-guest-actions a,
+  .account-menu-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .account-guest-actions a:last-child,
+  .account-menu-button {
+    border-color: var(--ink);
+    color: #fff;
+    background: var(--ink);
+  }
+  .account-menu-button {
+    gap: 7px;
+  }
+  .account-menu-button span {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--ink);
+    background: #fff;
+    font-size: 10px;
+  }
   .icon-btn { position: relative; width: 36px; height: 36px; display: grid; place-items: center; font-size: 18px; flex-shrink: 0; color: var(--ink); }
   .icon-btn svg { width: 20px; height: 20px; display: block; }
   .badge { position: absolute; top: 0; right: 0; background: var(--red); color: #fff; font-size: 10px; font-weight: 700; min-width: 16px; height: 16px; border-radius: 999px; display: grid; place-items: center; }
@@ -824,7 +861,14 @@
     .wrap { padding: 0 16px; }
     .top-inner { gap: 8px; }
     .search { display: none; }
-    .btn-surprise { padding: 8px 12px; font-size: 11px; }
+    .btn-surprise { display: none; }
+    .account-guest-actions a { padding: 0 8px; font-size: 10px; }
+    .account-menu-button {
+      width: 36px;
+      padding: 0;
+      justify-content: center;
+      font-size: 0;
+    }
     .grid { grid-template-columns: 1fr 1fr; gap: 12px; }
     .thumb { height: 150px; }
     .welcome h2 { font-size: 34px; }

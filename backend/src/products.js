@@ -51,6 +51,19 @@ function validateProduct(product) {
   }
   if (!isStringArray(product.details)) return 'Details must be a list of up to 30 strings.'
   if (!isStringArray(product.shipping)) return 'Shipping must be a list of up to 30 strings.'
+  for (const [field, max] of [
+    ['shippingWeightGrams', 100000],
+    ['shippingLengthCm', 500],
+    ['shippingWidthCm', 500],
+    ['shippingHeightCm', 500],
+  ]) {
+    if (
+      product[field] !== undefined &&
+      (!Number.isFinite(product[field]) || product[field] <= 0 || product[field] > max)
+    ) {
+      return `${field} must be greater than zero and no larger than ${max}.`
+    }
+  }
 
   return null
 }

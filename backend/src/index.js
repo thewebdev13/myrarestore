@@ -1,34 +1,78 @@
 require('dotenv').config()
 
+const crypto = require('node:crypto')
 const cors = require('cors')
 const express = require('express')
 const cookieParser = require('cookie-parser')
 const rateLimit = require('express-rate-limit')
 const jwt = require('jsonwebtoken')
+const multer = require('multer')
+const Razorpay = require('razorpay')
+const expressStatic = require('express').static
 const {
   hashPassword,
   matchesSetupKey,
   signAdminToken,
+  signCustomerToken,
   validateCredentials,
   verifyAdminToken,
+  verifyCustomerToken,
   verifyPassword,
 } = require('./auth')
 const { initializeDatabase, pool, toProduct } = require('./db')
+const { toHomeContent, validateHomeContent } = require('./content')
 const { validateProduct } = require('./products')
+const { calculateCouponDiscount, validateCoupon } = require('./commerce')
+const { hasPermission, ROLE_PERMISSIONS, validateUser } = require('./roles')
+const { decryptSecret, encryptSecret } = require('./secrets')
+const { MEDIA_DIR, deleteImage, storeImage, upload } = require('./media')
+const {
+  calculateShipping,
+  toShippingSettings,
+  validateShippingSettings,
+} = require('./shipping')
+const {
+  clearShiprocketToken,
+  createShiprocketShipment,
+  trackShiprocketShipment,
+} = require('./shipping-provider')
+const {
+  MYSTERY_BOX,
+  orderReceipt,
+  validateCartItems,
+  validateCustomer,
+  verifyRazorpaySignature,
+} = require('./payments')
 
 const app = express()
 const PORT = process.env.PORT || 4000
 const HOST = process.env.NODE_ENV === 'development' ? '127.0.0.1' : '0.0.0.0'
-const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173'
+const CLIENT_ORIGINS = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean)
 const JWT_SECRET = process.env.JWT_SECRET
 const ADMIN_SETUP_KEY = process.env.ADMIN_SETUP_KEY
 const ADMIN_COOKIE = 'myrarestore_admin'
+const CUSTOMER_COOKIE = 'myrarestore_customer'
+const COOKIE_SAME_SITE = process.env.COOKIE_SAME_SITE || 'strict'
+const COOKIE_SECURE =
+  process.env.COOKIE_SECURE === 'true' ||
+  (process.env.COOKIE_SECURE !== 'false' && process.env.NODE_ENV === 'production')
+
+if (!['lax', 'strict', 'none'].includes(COOKIE_SAME_SITE)) {
+  throw new Error('COOKIE_SAME_SITE must be lax, strict, or none.')
+}
+if (COOKIE_SAME_SITE === 'none' && !COOKIE_SECURE) {
+  throw new Error('COOKIE_SECURE must be true when COOKIE_SAME_SITE is none.')
+}
+
 const COOKIE_OPTIONS = {
   httpOnly: true,
   maxAge: 60 * 60 * 1000,
   path: '/api',
-  sameSite: 'strict',
-  secure: process.env.NODE_ENV === 'production',
+  sameSite: COOKIE_SAME_SITE,
+  secure: COOKIE_SECURE,
 }
 
 if (!JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) {
@@ -40,12 +84,179 @@ if (!ADMIN_SETUP_KEY || Buffer.byteLength(ADMIN_SETUP_KEY) < 32) {
 
 app.use(
   cors({
-    origin: CLIENT_ORIGIN,
+    origin(origin, callback) {
+      if (!origin || CLIENT_ORIGINS.includes(origin)) return callback(null, true)
+      return callback(new Error('The request origin is not allowed.'))
+    },
     credentials: true,
   }),
 )
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
+app.use('/api/media', expressStatic(MEDIA_DIR, { fallthrough: false, maxAge: '7d' }))
+
+async function getPaymentCredentials() {
+  const { rows } = await pool.query(
+    `SELECT razorpay_key_id_encrypted, razorpay_key_secret_encrypted
+       FROM store_settings
+      WHERE id = 1`,
+  )
+  const settings = rows[0]
+  const keyId =
+    (settings?.razorpay_key_id_encrypted &&
+      decryptSecret(settings.razorpay_key_id_encrypted, JWT_SECRET)) ||
+    process.env.RAZORPAY_KEY_ID ||
+    null
+  const keySecret =
+    (settings?.razorpay_key_secret_encrypted &&
+      decryptSecret(settings.razorpay_key_secret_encrypted, JWT_SECRET)) ||
+    process.env.RAZORPAY_KEY_SECRET ||
+    null
+  return { keyId, keySecret }
+}
+
+async function getRazorpay() {
+  const { keyId, keySecret } = await getPaymentCredentials()
+  if (!keyId || !keySecret) {
+    throw Object.assign(new Error('Razorpay is not configured.'), { status: 503 })
+  }
+  return { client: new Razorpay({ key_id: keyId, key_secret: keySecret }), keyId }
+}
+
+async function getStoreSettings() {
+  const { rows } = await pool.query(
+    'SELECT razorpay_enabled, cod_enabled FROM store_settings WHERE id = 1',
+  )
+  return rows[0] ?? { razorpay_enabled: true, cod_enabled: true }
+}
+
+async function getShippingSettings() {
+  const { rows } = await pool.query('SELECT * FROM shipping_settings WHERE id = 1')
+  return rows[0] ? toShippingSettings(rows[0]) : null
+}
+
+async function getShippingCredentials() {
+  const { rows } = await pool.query(
+    `SELECT shiprocket_email_encrypted, shiprocket_password_encrypted
+       FROM shipping_settings
+      WHERE id = 1`,
+  )
+  const settings = rows[0]
+  return {
+    email:
+      (settings?.shiprocket_email_encrypted &&
+        decryptSecret(settings.shiprocket_email_encrypted, JWT_SECRET)) ||
+      process.env.SHIPROCKET_EMAIL ||
+      '',
+    password:
+      (settings?.shiprocket_password_encrypted &&
+        decryptSecret(settings.shiprocket_password_encrypted, JWT_SECRET)) ||
+      process.env.SHIPROCKET_PASSWORD ||
+      '',
+  }
+}
+
+async function createShipmentForOrder(orderId) {
+  const settings = await getShippingSettings()
+  if (settings.provider !== 'shiprocket') {
+    throw Object.assign(new Error('Select Shiprocket in Shipping settings first.'), {
+      status: 400,
+    })
+  }
+  const credentials = await getShippingCredentials()
+  if (!credentials.email || !credentials.password) {
+    throw Object.assign(new Error('Shiprocket credentials are not configured.'), {
+      status: 400,
+    })
+  }
+  const { rows } = await pool.query(
+    `SELECT id, created_at, payment_method, amount_paise, customer, items
+       FROM orders
+      WHERE id = $1`,
+    [orderId],
+  )
+  if (rows.length === 0) {
+    throw Object.assign(new Error('Order not found.'), { status: 404 })
+  }
+  const shipment = await createShiprocketShipment(rows[0], settings, credentials)
+  const updated = await pool.query(
+    `UPDATE orders
+        SET fulfillment_status = 'shipped',
+            shipping_provider = 'shiprocket',
+        shipping_provider_order_id = $2,
+            tracking_number = $1,
+            shipped_at = NOW(),
+            updated_at = NOW()
+      WHERE id = $3
+      RETURNING id, fulfillment_status, shipping_provider, tracking_number, shipped_at`,
+    [shipment.trackingNumber, shipment.providerOrderId, orderId],
+  )
+  return { ...updated.rows[0], providerOrderId: shipment.providerOrderId }
+}
+
+async function resolveCartItems(requestedItems) {
+  const slugs = [...new Set(requestedItems.map((item) => item.slug))]
+  const { rows: products } = await pool.query(
+    `SELECT slug, name, price, image, shipping_weight_grams,
+            shipping_length_cm, shipping_width_cm, shipping_height_cm
+       FROM products
+      WHERE slug = ANY($1::text[])`,
+    [slugs.filter((slug) => slug !== MYSTERY_BOX.slug)],
+  )
+  const productBySlug = new Map(products.map((product) => [product.slug, product]))
+  return requestedItems.map((item) => {
+    if (item.slug === MYSTERY_BOX.slug) {
+      return { ...MYSTERY_BOX, quantity: item.quantity }
+    }
+    const product = productBySlug.get(item.slug)
+    if (!product) {
+      throw Object.assign(new Error('A cart item is no longer available.'), { status: 409 })
+    }
+    return {
+      slug: product.slug,
+      name: product.name,
+      pricePaise: Math.round(Number(product.price) * 100),
+      image: product.image,
+      weightGrams: product.shipping_weight_grams,
+      lengthCm: Number(product.shipping_length_cm),
+      widthCm: Number(product.shipping_width_cm),
+      heightCm: Number(product.shipping_height_cm),
+      quantity: item.quantity,
+    }
+  })
+}
+
+function couponValues(coupon) {
+  return [
+    coupon.code.trim().toUpperCase(),
+    coupon.type,
+    coupon.type === 'fixed' ? coupon.value * 100 : coupon.value,
+    coupon.minSubtotal,
+    coupon.maxDiscount,
+    coupon.usageLimit,
+    coupon.active,
+    coupon.expiresAt,
+  ]
+}
+
+function toCoupon(row) {
+  return {
+    id: row.id,
+    code: row.code,
+    type: row.type,
+    value: row.type === 'fixed' ? row.value / 100 : row.value,
+    minSubtotal: row.min_subtotal_paise,
+    maxDiscount: row.max_discount_paise,
+    usageLimit: row.usage_limit,
+    usedCount: row.used_count,
+    active: row.active,
+    expiresAt: row.expires_at,
+  }
+}
+
+function createOrderId() {
+  return `MRS-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+}
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -71,6 +282,15 @@ function clearAdminCookie(res) {
   })
 }
 
+function clearCustomerCookie(res) {
+  res.clearCookie(CUSTOMER_COOKIE, {
+    httpOnly: COOKIE_OPTIONS.httpOnly,
+    path: COOKIE_OPTIONS.path,
+    sameSite: COOKIE_OPTIONS.sameSite,
+    secure: COOKIE_OPTIONS.secure,
+  })
+}
+
 async function getAdminFromRequest(req) {
   const token = req.cookies[ADMIN_COOKIE]
   if (!token) return null
@@ -85,12 +305,50 @@ async function getAdminFromRequest(req) {
     throw error
   }
 
-  if (claims.role !== 'admin' || !/^\d+$/.test(claims.sub)) return null
+  if (!['admin', 'manager'].includes(claims.role) || !/^\d+$/.test(claims.sub)) return null
   const { rows } = await pool.query(
-    "SELECT id, email, role FROM users WHERE id = $1 AND role = 'admin'",
+    "SELECT id, email, role FROM users WHERE id = $1 AND role IN ('admin', 'manager')",
     [claims.sub],
   )
   return rows[0] ?? null
+}
+
+async function getCustomerFromRequest(req) {
+  const token = req.cookies[CUSTOMER_COOKIE]
+  if (!token) return null
+
+  let claims
+  try {
+    claims = verifyCustomerToken(token, JWT_SECRET)
+  } catch (error) {
+    if (error instanceof jwt.JsonWebTokenError || error instanceof jwt.NotBeforeError) {
+      return null
+    }
+    throw error
+  }
+
+  if (claims.role !== 'customer' || !/^\d+$/.test(claims.sub)) return null
+  const { rows } = await pool.query(
+    `SELECT id, email, role, first_name, last_name, phone
+       FROM users
+      WHERE id = $1 AND role = 'customer'`,
+    [claims.sub],
+  )
+  return rows[0] ?? null
+}
+
+async function requireCustomer(req, res, next) {
+  try {
+    const user = await getCustomerFromRequest(req)
+    if (!user) {
+      clearCustomerCookie(res)
+      return res.status(401).json({ error: 'Please sign in to your account.' })
+    }
+    req.customerUser = user
+    next()
+  } catch (error) {
+    next(error)
+  }
 }
 
 async function requireAdmin(req, res, next) {
@@ -100,10 +358,48 @@ async function requireAdmin(req, res, next) {
       clearAdminCookie(res)
       return res.status(401).json({ error: 'Admin authentication is required.' })
     }
+    if (user.role !== 'admin') {
+      return res.status(403).json({ error: 'Administrator access is required.' })
+    }
     req.adminUser = user
     next()
   } catch (error) {
     next(error)
+  }
+}
+
+function requirePermission(permission) {
+  return (req, res, next) => {
+    if (!req.adminUser || !hasPermission(req.adminUser.role, permission)) {
+      return res.status(403).json({ error: 'You do not have permission for this action.' })
+    }
+    next()
+  }
+}
+
+async function requireStaff(req, res, next) {
+  try {
+    const user = await getAdminFromRequest(req)
+    if (!user) {
+      clearAdminCookie(res)
+      return res.status(401).json({ error: 'Staff authentication is required.' })
+    }
+    req.adminUser = user
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+function toUser(row) {
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    firstName: row.first_name,
+    lastName: row.last_name,
+    phone: row.phone,
+    createdAt: row.created_at,
   }
 }
 
@@ -116,15 +412,161 @@ app.get('/api/health', (_req, res) => {
 })
 
 app.get('/api/auth/status', async (req, res) => {
-  const [adminResult, user] = await Promise.all([
+  const [adminResult, adminUser, customerUser] = await Promise.all([
     pool.query("SELECT EXISTS (SELECT 1 FROM users WHERE role = 'admin') AS exists"),
     getAdminFromRequest(req),
+    getCustomerFromRequest(req),
   ])
-  if (req.cookies[ADMIN_COOKIE] && !user) clearAdminCookie(res)
+  if (req.cookies[ADMIN_COOKIE] && !adminUser) clearAdminCookie(res)
+  if (req.cookies[CUSTOMER_COOKIE] && !customerUser) clearCustomerCookie(res)
   res.json({
     needsAdminSetup: !adminResult.rows[0].exists,
-    user: user ? { id: user.id, email: user.email, role: user.role } : null,
+    user: adminUser
+      ? { id: adminUser.id, email: adminUser.email, role: adminUser.role }
+      : null,
+    customer: customerUser
+      ? {
+          id: customerUser.id,
+          email: customerUser.email,
+          role: customerUser.role,
+          firstName: customerUser.first_name,
+          lastName: customerUser.last_name,
+          phone: customerUser.phone,
+        }
+      : null,
   })
+})
+
+app.post('/api/account/register', loginLimiter, async (req, res) => {
+  const credentials = validateCredentials(req.body?.email, req.body?.password)
+  if (credentials.error) return res.status(400).json({ error: credentials.error })
+
+  const firstName = typeof req.body?.firstName === 'string' ? req.body.firstName.trim() : ''
+  const lastName = typeof req.body?.lastName === 'string' ? req.body.lastName.trim() : ''
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : ''
+  if (!firstName || firstName.length > 80 || !lastName || lastName.length > 80) {
+    return res.status(400).json({ error: 'Enter your first and last name.' })
+  }
+  if (phone.length > 30) {
+    return res.status(400).json({ error: 'Phone number is too long.' })
+  }
+
+  const passwordHash = await hashPassword(req.body.password)
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO users (email, password_hash, role, first_name, last_name, phone)
+       VALUES ($1, $2, 'customer', $3, $4, $5)
+       RETURNING id, email, role, first_name, last_name, phone`,
+      [credentials.email, passwordHash, firstName, lastName, phone],
+    )
+    const user = rows[0]
+    res.cookie(CUSTOMER_COOKIE, signCustomerToken(user, JWT_SECRET), COOKIE_OPTIONS)
+    res.status(201).json({
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        firstName: user.first_name,
+        lastName: user.last_name,
+        phone: user.phone,
+      },
+    })
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'An account with this email already exists.' })
+    }
+    throw error
+  }
+})
+
+app.post('/api/account/login', loginLimiter, async (req, res) => {
+  const credentials = validateCredentials(req.body?.email, req.body?.password)
+  if (credentials.error) return res.status(400).json({ error: credentials.error })
+
+  const { rows } = await pool.query(
+    `SELECT id, email, role, password_hash, first_name, last_name, phone
+       FROM users
+      WHERE email = $1 AND role = 'customer'`,
+    [credentials.email],
+  )
+  const user = rows[0]
+  const passwordMatches = await verifyPassword(req.body.password, user?.password_hash)
+  if (!user || !passwordMatches) {
+    return res.status(401).json({ error: 'Email or password is incorrect.' })
+  }
+
+  res.cookie(CUSTOMER_COOKIE, signCustomerToken(user, JWT_SECRET), COOKIE_OPTIONS)
+  res.json({
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      phone: user.phone,
+    },
+  })
+})
+
+app.post('/api/account/logout', (_req, res) => {
+  clearCustomerCookie(res)
+  res.status(204).end()
+})
+
+app.get('/api/account/profile', requireCustomer, (req, res) => {
+  const user = req.customerUser
+  res.json({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    firstName: user.first_name,
+    lastName: user.last_name,
+    phone: user.phone,
+  })
+})
+
+app.put('/api/account/profile', requireCustomer, async (req, res) => {
+  const firstName = typeof req.body?.firstName === 'string' ? req.body.firstName.trim() : ''
+  const lastName = typeof req.body?.lastName === 'string' ? req.body.lastName.trim() : ''
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : ''
+  if (!firstName || firstName.length > 80 || !lastName || lastName.length > 80) {
+    return res.status(400).json({ error: 'Enter your first and last name.' })
+  }
+  if (phone.length > 30) {
+    return res.status(400).json({ error: 'Phone number is too long.' })
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE users
+        SET first_name = $1, last_name = $2, phone = $3
+      WHERE id = $4 AND role = 'customer'
+      RETURNING id, email, role, first_name, last_name, phone`,
+    [firstName, lastName, phone, req.customerUser.id],
+  )
+  const user = rows[0]
+  res.json({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    firstName: user.first_name,
+    lastName: user.last_name,
+    phone: user.phone,
+  })
+})
+
+app.get('/api/account/orders', requireCustomer, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, amount_paise, subtotal_paise, shipping_paise, discount_paise,
+            coupon_code, currency, payment_method, status, items,
+            fulfillment_status, shipping_provider, shipping_provider_order_id,
+            tracking_number, created_at
+       FROM orders
+      WHERE customer_id = $1
+      ORDER BY created_at DESC
+      LIMIT 100`,
+    [req.customerUser.id],
+  )
+  res.json(rows)
 })
 
 app.post('/api/auth/register-admin', registrationLimiter, async (req, res) => {
@@ -182,7 +624,9 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const password = req.body?.password
 
   const { rows } = await pool.query(
-    "SELECT id, email, role, password_hash FROM users WHERE email = $1 AND role = 'admin'",
+    `SELECT id, email, role, password_hash
+       FROM users
+      WHERE email = $1 AND role IN ('admin', 'manager')`,
     [email],
   )
   const user = rows[0]
@@ -203,11 +647,701 @@ app.post('/api/auth/logout', (_req, res) => {
 app.get('/api/products', async (_req, res) => {
   const { rows } = await pool.query(
     `SELECT slug, name, price, mrp, bg, image, tags, category, category_label,
-            description, colors, details, shipping
+            description, colors, details, shipping, shipping_weight_grams,
+            shipping_length_cm, shipping_width_cm, shipping_height_cm
        FROM products
       ORDER BY created_at DESC, name ASC`,
   )
   res.json(rows.map(toProduct))
+})
+
+app.get('/api/content/home', async (_req, res) => {
+  const { rows } = await pool.query('SELECT content FROM site_content WHERE id = 1')
+  res.json(toHomeContent(rows[0]))
+})
+
+app.get('/api/admin/media', requireStaff, requirePermission('products:manage'), async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, filename, original_name, mime_type, size_bytes, width, height, url, created_at
+       FROM media
+      ORDER BY created_at DESC
+      LIMIT 500`,
+  )
+  res.json(
+    rows.map((row) => ({
+      id: row.id,
+      filename: row.filename,
+      originalName: row.original_name,
+      mimeType: row.mime_type,
+      sizeBytes: row.size_bytes,
+      width: row.width,
+      height: row.height,
+      url: row.url,
+      createdAt: row.created_at,
+    })),
+  )
+})
+
+app.post(
+  '/api/admin/media',
+  requireStaff,
+  requirePermission('products:manage'),
+  upload.single('image'),
+  async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Choose an image to upload.' })
+    let image
+    try {
+      image = await storeImage(req.file.buffer, req.file.originalname)
+      const { rows } = await pool.query(
+        `INSERT INTO media (
+           id, filename, original_name, mime_type, size_bytes, width, height, url
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, filename, original_name, mime_type, size_bytes, width, height, url, created_at`,
+        [
+          image.id,
+          image.filename,
+          image.originalName,
+          image.mimeType,
+          image.sizeBytes,
+          image.width,
+          image.height,
+          image.url,
+        ],
+      )
+      const row = rows[0]
+      res.status(201).json({
+        id: row.id,
+        filename: row.filename,
+        originalName: row.original_name,
+        mimeType: row.mime_type,
+        sizeBytes: row.size_bytes,
+        width: row.width,
+        height: row.height,
+        url: row.url,
+        createdAt: row.created_at,
+      })
+    } catch (error) {
+      if (image) await deleteImage(image.filename).catch(() => undefined)
+      throw error
+    }
+  },
+)
+
+app.delete(
+  '/api/admin/media/:id',
+  requireStaff,
+  requirePermission('products:manage'),
+  async (req, res) => {
+    const { rows } = await pool.query(
+      'SELECT filename FROM media WHERE id = $1',
+      [req.params.id],
+    )
+    if (rows.length === 0) return res.status(404).json({ error: 'Media not found.' })
+    const mediaUrl = `/api/media/${rows[0].filename}`
+    const [{ rows: productReferences }, { rows: contentReferences }] = await Promise.all([
+      pool.query('SELECT slug FROM products WHERE image = $1 LIMIT 1', [mediaUrl]),
+      pool.query(
+        `SELECT id FROM site_content
+           WHERE content->'hero'->>'image' = $1
+           LIMIT 1`,
+        [mediaUrl],
+      ),
+    ])
+    if (productReferences.length > 0 || contentReferences.length > 0) {
+      return res.status(409).json({
+        error: 'This image is in use. Replace it in the product or homepage first.',
+      })
+    }
+    await deleteImage(rows[0].filename)
+    await pool.query('DELETE FROM media WHERE id = $1', [req.params.id])
+    res.status(204).end()
+  },
+)
+
+app.get('/api/payments/config', async (_req, res) => {
+  const credentials = await getPaymentCredentials()
+  const settings = await getStoreSettings()
+  res.json({
+    razorpayEnabled: settings.razorpay_enabled && Boolean(credentials.keyId && credentials.keySecret),
+    codEnabled: settings.cod_enabled,
+    keyId: credentials.keyId,
+  })
+})
+
+app.get('/api/shipping/config', async (_req, res) => {
+  const settings = await getShippingSettings()
+  res.json({
+    enabled: settings?.enabled ?? true,
+    provider: settings?.provider ?? 'manual',
+    flatFeePaise: settings?.flatFeePaise ?? 9900,
+    freeThresholdPaise: settings?.freeThresholdPaise ?? 99900,
+    serviceablePins: settings?.serviceablePins ?? [],
+  })
+})
+
+app.post('/api/shipping/quote', async (req, res) => {
+  const cartError = validateCartItems(req.body?.items)
+  if (cartError) return res.status(400).json({ error: cartError })
+  if (!/^[0-9]{6}$/.test(String(req.body?.pin ?? ''))) {
+    return res.status(400).json({ error: 'Enter a valid six-digit PIN code.' })
+  }
+
+  const settings = await getShippingSettings()
+  const items = await resolveCartItems(req.body.items)
+  const subtotalPaise = items.reduce(
+    (sum, item) => sum + item.pricePaise * item.quantity,
+    0,
+  )
+  const quote = calculateShipping(settings, subtotalPaise, req.body.pin)
+  res.json({ ...quote, subtotalPaise })
+})
+
+app.post('/api/orders', async (req, res) => {
+  const paymentMethod = req.body?.paymentMethod
+  if (!['razorpay', 'cod'].includes(paymentMethod)) {
+    return res.status(400).json({ error: 'Choose a valid payment method.' })
+  }
+  const settings = await getStoreSettings()
+  const credentials = await getPaymentCredentials()
+  if (
+    paymentMethod === 'razorpay' &&
+    (!settings.razorpay_enabled || !credentials.keyId || !credentials.keySecret)
+  ) {
+    return res.status(503).json({ error: 'Online payments are currently unavailable.' })
+  }
+  if (paymentMethod === 'cod' && !settings.cod_enabled) {
+    return res.status(409).json({ error: 'Cash on delivery is currently unavailable.' })
+  }
+
+  const customerError = validateCustomer(req.body?.customer)
+  if (customerError) return res.status(400).json({ error: customerError })
+  const cartError = validateCartItems(req.body?.items)
+  if (cartError) return res.status(400).json({ error: cartError })
+
+  const items = await resolveCartItems(req.body.items)
+
+  const subtotalPaise = items.reduce(
+    (sum, item) => sum + item.pricePaise * item.quantity,
+    0,
+  )
+  const shippingSettings = await getShippingSettings()
+  const shippingQuote = calculateShipping(
+    shippingSettings,
+    subtotalPaise,
+    req.body.customer.pin,
+  )
+  if (!shippingQuote.serviceable) {
+    return res.status(409).json({ error: shippingQuote.reason })
+  }
+  const shippingPaise = shippingQuote.feePaise
+  let couponCode = null
+  let discountPaise = 0
+  if (typeof req.body?.couponCode === 'string' && req.body.couponCode.trim()) {
+    const { rows: coupons } = await pool.query(
+      'SELECT * FROM coupons WHERE code = $1',
+      [req.body.couponCode.trim().toUpperCase()],
+    )
+    const coupon = coupons[0]
+    discountPaise = calculateCouponDiscount(coupon, subtotalPaise)
+    if (!coupon || discountPaise === 0) {
+      return res.status(400).json({ error: 'The coupon is invalid or no longer available.' })
+    }
+    couponCode = coupon.code
+  }
+  const amountPaise = subtotalPaise + shippingPaise - discountPaise
+  const orderId = createOrderId()
+  const customerUser = await getCustomerFromRequest(req)
+
+  let razorpayOrderId = null
+  if (paymentMethod === 'razorpay') {
+    const razorpay = await getRazorpay()
+    const razorpayOrder = await razorpay.client.orders.create({
+      amount: amountPaise,
+      currency: 'INR',
+      receipt: orderReceipt(orderId),
+      notes: { orderId, customerEmail: req.body.customer.email.trim() },
+    })
+    razorpayOrderId = razorpayOrder.id
+  }
+
+  const { rows } = await pool.query(
+    `INSERT INTO orders (
+       id, razorpay_order_id, amount_paise, currency, payment_method,
+       subtotal_paise, shipping_paise, discount_paise, coupon_code,
+       customer_id, shipping_provider, status, customer, items
+     )
+     VALUES ($1, $2, $3, 'INR', $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb)
+     RETURNING id, amount_paise, currency, payment_method, subtotal_paise,
+               shipping_paise, discount_paise, coupon_code, status, razorpay_order_id`,
+    [
+      orderId,
+      razorpayOrderId,
+      amountPaise,
+      paymentMethod,
+      subtotalPaise,
+      shippingPaise,
+      discountPaise,
+      couponCode,
+      customerUser?.id ?? null,
+      shippingSettings.provider,
+      paymentMethod === 'cod' ? 'cod_confirmed' : 'pending',
+      JSON.stringify(req.body.customer),
+      JSON.stringify(items),
+    ],
+  )
+
+  if (couponCode) {
+    await pool.query(
+      'UPDATE coupons SET used_count = used_count + 1, updated_at = NOW() WHERE code = $1',
+      [couponCode],
+    )
+  }
+
+  if (paymentMethod === 'cod') {
+    const settings = await getShippingSettings()
+    if (settings.autoCreateShipment) {
+      void createShipmentForOrder(orderId).catch((error) => {
+        console.error(`Automatic shipment creation failed for ${orderId}:`, error)
+      })
+    }
+  }
+
+  res.status(201).json({
+    order: rows[0],
+    keyId: paymentMethod === 'razorpay' ? credentials.keyId : null,
+  })
+})
+
+app.post('/api/payments/verify', async (req, res) => {
+  const { orderId, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body ?? {}
+  if (
+    typeof orderId !== 'string' ||
+    typeof razorpayOrderId !== 'string' ||
+    typeof razorpayPaymentId !== 'string' ||
+    typeof razorpaySignature !== 'string'
+  ) {
+    return res.status(400).json({ error: 'Payment verification details are required.' })
+  }
+
+  const { rows } = await pool.query(
+    `SELECT id, razorpay_order_id, amount_paise, status
+       FROM orders
+      WHERE id = $1`,
+    [orderId],
+  )
+  const order = rows[0]
+  if (
+    !order ||
+    order.razorpay_order_id !== razorpayOrderId ||
+    order.status !== 'pending'
+  ) {
+    return res.status(409).json({ error: 'This payment cannot be verified.' })
+  }
+
+  const credentials = await getPaymentCredentials()
+  if (!credentials.keySecret ||
+      !verifyRazorpaySignature(
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
+        credentials.keySecret,
+      )) {
+    return res.status(400).json({ error: 'Payment signature is invalid.' })
+  }
+
+  const updated = await pool.query(
+    `UPDATE orders
+        SET razorpay_payment_id = $1, status = 'paid', updated_at = NOW()
+      WHERE id = $2
+      RETURNING id, amount_paise, currency, status`,
+    [razorpayPaymentId, orderId],
+  )
+  const shippingSettings = await getShippingSettings()
+  if (shippingSettings.autoCreateShipment) {
+    void createShipmentForOrder(orderId).catch((error) => {
+      console.error(`Automatic shipment creation failed for ${orderId}:`, error)
+    })
+  }
+  res.json({ order: updated.rows[0] })
+})
+
+app.put('/api/admin/content/home', requireStaff, requirePermission('home:manage'), async (req, res) => {
+  const error = validateHomeContent(req.body)
+  if (error) return res.status(400).json({ error })
+
+  const { rows } = await pool.query(
+    `INSERT INTO site_content (id, content)
+     VALUES (1, $1::jsonb)
+     ON CONFLICT (id) DO UPDATE
+        SET content = EXCLUDED.content, updated_at = NOW()
+     RETURNING content`,
+    [JSON.stringify(req.body)],
+  )
+  res.json(toHomeContent(rows[0]))
+})
+
+app.get('/api/admin/settings/payment', requireAdmin, requirePermission('payments:manage'), async (_req, res) => {
+  const settings = await getStoreSettings()
+  const credentials = await getPaymentCredentials()
+  const maskedKeyId = credentials.keyId
+    ? `${credentials.keyId.slice(0, 12)}${'•'.repeat(Math.max(4, credentials.keyId.length - 12))}`
+    : ''
+  res.json({
+    razorpayEnabled: settings.razorpay_enabled,
+    codEnabled: settings.cod_enabled,
+    razorpayConfigured: Boolean(credentials.keyId && credentials.keySecret),
+    keyIdConfigured: Boolean(credentials.keyId),
+    maskedKeyId,
+  })
+})
+
+app.put('/api/admin/settings/payment', requireAdmin, requirePermission('payments:manage'), async (req, res) => {
+  if (
+    typeof req.body?.razorpayEnabled !== 'boolean' ||
+    typeof req.body?.codEnabled !== 'boolean'
+  ) {
+    return res.status(400).json({ error: 'Payment settings must be boolean values.' })
+  }
+  if (!req.body.razorpayEnabled && !req.body.codEnabled) {
+    return res.status(400).json({ error: 'At least one payment method must remain enabled.' })
+  }
+
+  const keyId = typeof req.body?.keyId === 'string' ? req.body.keyId.trim() : ''
+  const keySecret =
+    typeof req.body?.keySecret === 'string' ? req.body.keySecret.trim() : ''
+  const currentCredentials = await getPaymentCredentials()
+  if (keyId && keySecret.length < 12) {
+    return res.status(400).json({ error: 'Razorpay key secret is too short.' })
+  }
+  if (keyId && !/^rzp_(test|live)_[A-Za-z0-9]+$/.test(keyId)) {
+    return res.status(400).json({ error: 'Razorpay key ID format is invalid.' })
+  }
+  if (keySecret && keySecret.length > 256) {
+    return res.status(400).json({ error: 'Razorpay key secret is too long.' })
+  }
+  if (
+    keyId &&
+    !keySecret &&
+    currentCredentials.keyId &&
+    keyId !== currentCredentials.keyId
+  ) {
+    return res.status(400).json({
+      error: 'Enter the new key secret when changing the Razorpay key ID.',
+    })
+  }
+
+  if (req.body.razorpayEnabled && !keyId && !currentCredentials.keyId) {
+    return res.status(400).json({ error: 'Add Razorpay credentials before enabling online payments.' })
+  }
+  if (req.body.razorpayEnabled && !keySecret && !currentCredentials.keySecret) {
+    return res.status(400).json({ error: 'Add the Razorpay key secret before enabling online payments.' })
+  }
+
+  const nextKeyId = keyId || currentCredentials.keyId
+  const nextKeySecret = keySecret || currentCredentials.keySecret
+  const { rows } = await pool.query(
+    `UPDATE store_settings
+        SET razorpay_enabled = $1,
+            cod_enabled = $2,
+            razorpay_key_id_encrypted = $3,
+            razorpay_key_secret_encrypted = $4,
+            updated_at = NOW()
+      WHERE id = 1
+      RETURNING razorpay_enabled, cod_enabled,
+                razorpay_key_id_encrypted, razorpay_key_secret_encrypted`,
+    [
+      req.body.razorpayEnabled,
+      req.body.codEnabled,
+      nextKeyId ? encryptSecret(nextKeyId, JWT_SECRET) : null,
+      nextKeySecret ? encryptSecret(nextKeySecret, JWT_SECRET) : null,
+    ],
+  )
+  const storedKeyId = rows[0].razorpay_key_id_encrypted
+    ? decryptSecret(rows[0].razorpay_key_id_encrypted, JWT_SECRET)
+    : null
+  res.json({
+    razorpayEnabled: rows[0].razorpay_enabled,
+    codEnabled: rows[0].cod_enabled,
+    razorpayConfigured: Boolean(storedKeyId && rows[0].razorpay_key_secret_encrypted),
+    keyIdConfigured: Boolean(storedKeyId),
+    maskedKeyId: storedKeyId
+      ? `${storedKeyId.slice(0, 12)}${'•'.repeat(Math.max(4, storedKeyId.length - 12))}`
+      : '',
+  })
+})
+
+app.get(
+  '/api/admin/settings/shipping',
+  requireStaff,
+  requirePermission('shipping:manage'),
+  async (_req, res) => {
+    const settings = await getShippingSettings()
+    const credentials = await getShippingCredentials()
+    res.json({
+      ...settings,
+      shiprocketEmail: credentials.email
+        ? `${credentials.email.slice(0, 3)}••••@${credentials.email.split('@')[1] ?? ''}`
+        : '',
+      shiprocketConfigured: Boolean(credentials.email && credentials.password),
+    })
+  },
+)
+
+app.put(
+  '/api/admin/settings/shipping',
+  requireStaff,
+  requirePermission('shipping:manage'),
+  async (req, res) => {
+    const error = validateShippingSettings(req.body)
+    if (error) return res.status(400).json({ error })
+
+    const email =
+      typeof req.body.shiprocketEmail === 'string' ? req.body.shiprocketEmail.trim() : ''
+    const password =
+      typeof req.body.shiprocketPassword === 'string'
+        ? req.body.shiprocketPassword.trim()
+        : ''
+    const currentCredentials = await getShippingCredentials()
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Shiprocket email is invalid.' })
+    }
+    if (password && password.length > 256) {
+      return res.status(400).json({ error: 'Shiprocket password is too long.' })
+    }
+    if (req.body.provider === 'shiprocket' && !email && !currentCredentials.email) {
+      return res.status(400).json({ error: 'Add the Shiprocket account email.' })
+    }
+    if (req.body.provider === 'shiprocket' && !password && !currentCredentials.password) {
+      return res.status(400).json({ error: 'Add the Shiprocket account password.' })
+    }
+
+    const nextEmail = email || currentCredentials.email
+    const nextPassword = password || currentCredentials.password
+    await pool.query(
+      `UPDATE shipping_settings
+          SET enabled = $1, provider = $2, flat_fee_paise = $3,
+              free_threshold_paise = $4, serviceable_pins = $5,
+              pickup_postcode = $6, pickup_location = $7,
+              default_weight_grams = $8, default_length_cm = $9,
+              default_width_cm = $10, default_height_cm = $11,
+              auto_create_shipment = $12,
+              shiprocket_email_encrypted = $13,
+              shiprocket_password_encrypted = $14,
+              updated_at = NOW()
+        WHERE id = 1`,
+      [
+        req.body.enabled,
+        req.body.provider,
+        req.body.flatFeePaise,
+        req.body.freeThresholdPaise,
+        [...new Set(req.body.serviceablePins.map(String))],
+        req.body.pickupPostcode,
+        req.body.pickupLocation,
+        req.body.defaultWeightGrams,
+        req.body.defaultLengthCm,
+        req.body.defaultWidthCm,
+        req.body.defaultHeightCm,
+        req.body.autoCreateShipment,
+        nextEmail ? encryptSecret(nextEmail, JWT_SECRET) : null,
+        nextPassword ? encryptSecret(nextPassword, JWT_SECRET) : null,
+      ],
+    )
+    clearShiprocketToken()
+    const settings = await getShippingSettings()
+    const credentials = await getShippingCredentials()
+    res.json({
+      ...settings,
+      shiprocketEmail: credentials.email
+        ? `${credentials.email.slice(0, 3)}••••@${credentials.email.split('@')[1] ?? ''}`
+        : '',
+      shiprocketConfigured: Boolean(credentials.email && credentials.password),
+    })
+  },
+)
+
+app.get('/api/admin/stats', requireStaff, requirePermission('dashboard:view'), async (_req, res) => {
+  const [orders, customers, products, coupons] = await Promise.all([
+    pool.query(`
+      SELECT COUNT(*)::int AS total_orders,
+             COUNT(*) FILTER (
+               WHERE status IN ('paid', 'cod_confirmed')
+             )::int AS completed_orders,
+             COALESCE(SUM(amount_paise) FILTER (
+               WHERE status IN ('paid', 'cod_confirmed')
+             ), 0)::bigint AS revenue_paise,
+             COALESCE(SUM(discount_paise), 0)::bigint AS discounts_paise
+        FROM orders
+    `),
+    pool.query("SELECT COUNT(*)::int AS count FROM users WHERE role = 'customer'"),
+    pool.query('SELECT COUNT(*)::int AS count FROM products'),
+    pool.query('SELECT COUNT(*)::int AS count FROM coupons WHERE active = TRUE'),
+  ])
+  res.json({
+    totalOrders: orders.rows[0].total_orders,
+    completedOrders: orders.rows[0].completed_orders,
+    revenuePaise: Number(orders.rows[0].revenue_paise),
+    discountsPaise: Number(orders.rows[0].discounts_paise),
+    customers: customers.rows[0].count,
+    products: products.rows[0].count,
+    activeCoupons: coupons.rows[0].count,
+  })
+})
+
+app.get('/api/admin/coupons', requireStaff, requirePermission('coupons:manage'), async (_req, res) => {
+  const { rows } = await pool.query('SELECT * FROM coupons ORDER BY created_at DESC')
+  res.json(rows.map(toCoupon))
+})
+
+app.post('/api/admin/coupons', requireStaff, requirePermission('coupons:manage'), async (req, res) => {
+  const error = validateCoupon(req.body)
+  if (error) return res.status(400).json({ error })
+
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO coupons (
+         code, type, value, min_subtotal_paise, max_discount_paise,
+         usage_limit, active, expires_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      couponValues(req.body),
+    )
+    res.status(201).json(toCoupon(rows[0]))
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'A coupon with this code already exists.' })
+    }
+    throw error
+  }
+})
+
+app.patch('/api/admin/coupons/:id', requireStaff, requirePermission('coupons:manage'), async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) {
+    return res.status(400).json({ error: 'Coupon ID is invalid.' })
+  }
+  const error = validateCoupon(req.body)
+  if (error) return res.status(400).json({ error })
+
+  try {
+    const { rows } = await pool.query(
+      `UPDATE coupons
+          SET code = $1, type = $2, value = $3, min_subtotal_paise = $4,
+              max_discount_paise = $5, usage_limit = $6, active = $7,
+              expires_at = $8, updated_at = NOW()
+        WHERE id = $9
+        RETURNING *`,
+      [...couponValues(req.body), id],
+    )
+    if (rows.length === 0) return res.status(404).json({ error: 'Coupon not found.' })
+    res.json(toCoupon(rows[0]))
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'A coupon with this code already exists.' })
+    }
+    throw error
+  }
+})
+
+app.delete('/api/admin/coupons/:id', requireStaff, requirePermission('coupons:manage'), async (req, res) => {
+  const { rowCount } = await pool.query('DELETE FROM coupons WHERE id = $1', [req.params.id])
+  if (rowCount === 0) return res.status(404).json({ error: 'Coupon not found.' })
+  res.status(204).end()
+})
+
+app.get('/api/admin/orders', requireStaff, requirePermission('orders:manage'), async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, amount_paise, subtotal_paise, shipping_paise, discount_paise,
+            coupon_code, currency, payment_method, status, customer, items,
+            fulfillment_status, shipping_provider, tracking_number, created_at
+       FROM orders
+      ORDER BY created_at DESC
+      LIMIT 500`,
+  )
+  res.json(rows)
+})
+
+app.patch(
+  '/api/admin/orders/:id/fulfillment',
+  requireStaff,
+  requirePermission('shipping:manage'),
+  async (req, res) => {
+    const allowedStatuses = ['unfulfilled', 'processing', 'shipped', 'delivered', 'cancelled']
+    if (!allowedStatuses.includes(req.body?.status)) {
+      return res.status(400).json({ error: 'Fulfillment status is invalid.' })
+    }
+    const trackingNumber =
+      typeof req.body?.trackingNumber === 'string' ? req.body.trackingNumber.trim() : ''
+    if (trackingNumber.length > 100) {
+      return res.status(400).json({ error: 'Tracking number is too long.' })
+    }
+    const { rows } = await pool.query(
+      `UPDATE orders
+          SET fulfillment_status = $1,
+              tracking_number = NULLIF($2, ''),
+              shipped_at = CASE WHEN $1 = 'shipped' THEN COALESCE(shipped_at, NOW()) ELSE shipped_at END,
+              delivered_at = CASE WHEN $1 = 'delivered' THEN COALESCE(delivered_at, NOW()) ELSE delivered_at END,
+              updated_at = NOW()
+        WHERE id = $3
+        RETURNING id, fulfillment_status, shipping_provider, tracking_number, shipped_at, delivered_at`,
+      [req.body.status, trackingNumber, req.params.id],
+    )
+    if (rows.length === 0) return res.status(404).json({ error: 'Order not found.' })
+    res.json(rows[0])
+  },
+)
+
+app.post(
+  '/api/admin/orders/:id/ship',
+  requireStaff,
+  requirePermission('shipping:manage'),
+  async (req, res) => {
+    res.json(await createShipmentForOrder(req.params.id))
+  },
+)
+
+app.get(
+  '/api/admin/orders/:id/tracking',
+  requireStaff,
+  requirePermission('shipping:manage'),
+  async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT tracking_number, shipping_provider
+         FROM orders
+        WHERE id = $1`,
+      [req.params.id],
+    )
+    if (rows.length === 0) return res.status(404).json({ error: 'Order not found.' })
+    if (!rows[0].tracking_number) {
+      return res.status(404).json({ error: 'This order has no tracking number.' })
+    }
+    if (rows[0].shipping_provider !== 'shiprocket') {
+      return res.json({ trackingNumber: rows[0].tracking_number, provider: 'manual' })
+    }
+    const credentials = await getShippingCredentials()
+    const result = await trackShiprocketShipment(rows[0].tracking_number, credentials)
+    res.json({
+      trackingNumber: rows[0].tracking_number,
+      provider: 'shiprocket',
+      tracking: result,
+    })
+  },
+)
+
+app.patch('/api/admin/orders/:id/status', requireStaff, requirePermission('orders:manage'), async (req, res) => {
+  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'failed', 'cancelled']
+  if (!allowedStatuses.includes(req.body?.status)) {
+    return res.status(400).json({ error: 'Order status is invalid.' })
+  }
+  const { rows } = await pool.query(
+    `UPDATE orders SET status = $1, updated_at = NOW()
+      WHERE id = $2
+      RETURNING id, status, updated_at`,
+    [req.body.status, req.params.id],
+  )
+  if (rows.length === 0) return res.status(404).json({ error: 'Order not found.' })
+  res.json(rows[0])
 })
 
 function productValues(product) {
@@ -225,6 +1359,10 @@ function productValues(product) {
     JSON.stringify(product.colors),
     product.details.map((item) => item.trim()).filter(Boolean),
     product.shipping.map((item) => item.trim()).filter(Boolean),
+    product.shippingWeightGrams ?? 500,
+    product.shippingLengthCm ?? 20,
+    product.shippingWidthCm ?? 15,
+    product.shippingHeightCm ?? 10,
   ]
 }
 
@@ -233,16 +1371,18 @@ async function insertProduct(client, product) {
   const { rows } = await client.query(
     `INSERT INTO products
        (slug, name, price, mrp, bg, image, tags, category, category_label,
-        description, colors, details, shipping)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)
+        description, colors, details, shipping, shipping_weight_grams,
+        shipping_length_cm, shipping_width_cm, shipping_height_cm)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, $17)
      RETURNING slug, name, price, mrp, bg, image, tags, category, category_label,
-               description, colors, details, shipping`,
+               description, colors, details, shipping, shipping_weight_grams,
+               shipping_length_cm, shipping_width_cm, shipping_height_cm`,
     values,
   )
   return toProduct(rows[0])
 }
 
-app.post('/api/admin/products/seed', requireAdmin, async (req, res) => {
+app.post('/api/admin/products/seed', requireStaff, requirePermission('products:manage'), async (req, res) => {
   if (!Array.isArray(req.body) || req.body.length > 500) {
     return res.status(400).json({ error: 'Expected a product list of up to 500 items.' })
   }
@@ -275,7 +1415,131 @@ app.post('/api/admin/products/seed', requireAdmin, async (req, res) => {
   }
 })
 
-app.post('/api/admin/products', requireAdmin, async (req, res) => {
+app.get('/api/admin/users', requireAdmin, requirePermission('users:manage'), async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, email, role, first_name, last_name, phone, created_at
+       FROM users
+      ORDER BY created_at DESC`,
+  )
+  res.json(rows.map(toUser))
+})
+
+app.get('/api/admin/users/roles', requireAdmin, requirePermission('users:manage'), (_req, res) => {
+  res.json(ROLE_PERMISSIONS)
+})
+
+app.post('/api/admin/users', requireAdmin, requirePermission('users:manage'), async (req, res) => {
+  const error = validateUser(req.body)
+  if (error) return res.status(400).json({ error })
+
+  const passwordHash = await hashPassword(req.body.password)
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO users (email, password_hash, role, first_name, last_name, phone)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, email, role, first_name, last_name, phone, created_at`,
+      [
+        req.body.email.trim().toLowerCase(),
+        passwordHash,
+        req.body.role,
+        req.body.firstName.trim(),
+        req.body.lastName.trim(),
+        req.body.phone.trim(),
+      ],
+    )
+    res.status(201).json(toUser(rows[0]))
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'A user with this email already exists.' })
+    }
+    throw error
+  }
+})
+
+app.patch('/api/admin/users/:id', requireAdmin, requirePermission('users:manage'), async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'User ID is invalid.' })
+  const error = validateUser(req.body, { requirePassword: false })
+  if (error) return res.status(400).json({ error })
+
+  const target = await pool.query('SELECT id, role FROM users WHERE id = $1', [id])
+  if (target.rows.length === 0) return res.status(404).json({ error: 'User not found.' })
+  if (target.rows[0].id === req.adminUser.id && req.body.role !== 'admin') {
+    return res.status(400).json({ error: 'You cannot remove your own administrator role.' })
+  }
+
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    if (target.rows[0].role === 'admin' && req.body.role !== 'admin') {
+      const { rows } = await client.query(
+        "SELECT COUNT(*)::int AS count FROM users WHERE role = 'admin'",
+      )
+      if (rows[0].count <= 1) {
+        await client.query('ROLLBACK')
+        return res.status(400).json({ error: 'At least one administrator is required.' })
+      }
+    }
+
+    const passwordHash = req.body.password
+      ? await hashPassword(req.body.password)
+      : null
+    const { rows } = await client.query(
+      `UPDATE users
+          SET email = $1,
+              role = $2,
+              first_name = $3,
+              last_name = $4,
+              phone = $5,
+              password_hash = COALESCE($6, password_hash)
+        WHERE id = $7
+        RETURNING id, email, role, first_name, last_name, phone, created_at`,
+      [
+        req.body.email.trim().toLowerCase(),
+        req.body.role,
+        req.body.firstName.trim(),
+        req.body.lastName.trim(),
+        req.body.phone.trim(),
+        passwordHash,
+        id,
+      ],
+    )
+    await client.query('COMMIT')
+    res.json(toUser(rows[0]))
+  } catch (error) {
+    await client.query('ROLLBACK')
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'A user with this email already exists.' })
+    }
+    throw error
+  } finally {
+    client.release()
+  }
+})
+
+app.delete('/api/admin/users/:id', requireAdmin, requirePermission('users:manage'), async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'User ID is invalid.' })
+  if (id === req.adminUser.id) {
+    return res.status(400).json({ error: 'You cannot delete your own account.' })
+  }
+
+  const target = await pool.query('SELECT role FROM users WHERE id = $1', [id])
+  if (target.rows.length === 0) return res.status(404).json({ error: 'User not found.' })
+  if (target.rows[0].role === 'admin') {
+    const { rows } = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM users WHERE role = 'admin'",
+    )
+    if (rows[0].count <= 1) {
+      return res.status(400).json({ error: 'At least one administrator is required.' })
+    }
+  }
+
+  await pool.query('DELETE FROM users WHERE id = $1', [id])
+  res.status(204).end()
+})
+
+app.post('/api/admin/products', requireStaff, requirePermission('products:manage'), async (req, res) => {
   const error = validateProduct(req.body)
   if (error) return res.status(400).json({ error })
 
@@ -290,7 +1554,7 @@ app.post('/api/admin/products', requireAdmin, async (req, res) => {
   }
 })
 
-app.put('/api/admin/products/:slug', requireAdmin, async (req, res) => {
+app.put('/api/admin/products/:slug', requireStaff, requirePermission('products:manage'), async (req, res) => {
   const error = validateProduct(req.body)
   if (error) return res.status(400).json({ error })
 
@@ -300,10 +1564,13 @@ app.put('/api/admin/products/:slug', requireAdmin, async (req, res) => {
       `UPDATE products
           SET slug = $1, name = $2, price = $3, mrp = $4, bg = $5, image = $6,
               tags = $7, category = $8, category_label = $9, description = $10,
-              colors = $11::jsonb, details = $12, shipping = $13, updated_at = NOW()
-        WHERE slug = $14
+              colors = $11::jsonb, details = $12, shipping = $13,
+              shipping_weight_grams = $14, shipping_length_cm = $15,
+              shipping_width_cm = $16, shipping_height_cm = $17, updated_at = NOW()
+        WHERE slug = $18
         RETURNING slug, name, price, mrp, bg, image, tags, category, category_label,
-                  description, colors, details, shipping`,
+                  description, colors, details, shipping, shipping_weight_grams,
+                  shipping_length_cm, shipping_width_cm, shipping_height_cm`,
       [...values, req.params.slug],
     )
     if (rows.length === 0) return res.status(404).json({ error: 'Product not found.' })
@@ -316,7 +1583,7 @@ app.put('/api/admin/products/:slug', requireAdmin, async (req, res) => {
   }
 })
 
-app.delete('/api/admin/products/:slug', requireAdmin, async (req, res) => {
+app.delete('/api/admin/products/:slug', requireStaff, requirePermission('products:manage'), async (req, res) => {
   const { rowCount } = await pool.query('DELETE FROM products WHERE slug = $1', [
     req.params.slug,
   ])
@@ -327,7 +1594,10 @@ app.delete('/api/admin/products/:slug', requireAdmin, async (req, res) => {
 app.use((error, _req, res, _next) => {
   console.error('API request failed:', error)
   if (res.headersSent) return
-  res.status(500).json({ error: 'The request could not be completed.' })
+  const status = error.status ?? (error instanceof multer.MulterError ? 400 : 500)
+  res.status(status).json({
+    error: status < 500 ? error.message : 'The request could not be completed.',
+  })
 })
 
 async function start() {

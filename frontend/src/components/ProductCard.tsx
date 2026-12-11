@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { apiResourceUrl } from '../api'
 import { discountPct, formatInr, type Product } from '../data/home'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
@@ -20,7 +21,7 @@ export default function ProductCard({ product, showBadge }: Props) {
       <div className={`thumb ${product.bg}`}>
         {showBadge && <span className="disc-badge">-{off}%</span>}
         <Link to={`/product/${product.slug}`}>
-          <img src={product.image} alt={product.name} />
+          <img src={apiResourceUrl(product.image)} alt={product.name} />
         </Link>
         <button
           className={`heart${liked ? ' on' : ''}`}
@@ -39,7 +40,7 @@ export default function ProductCard({ product, showBadge }: Props) {
         <s>{formatInr(product.mrp)}</s>
         {!showBadge && <em>-{off}%</em>}
       </div>
-      <button className="add" type="button" onClick={() => addToCart(product.name)}>
+      <button className="add" type="button" onClick={() => addToCart(product.name, 1, product.slug)}>
         <CartIcon /> Add to Cart
       </button>
     </article>

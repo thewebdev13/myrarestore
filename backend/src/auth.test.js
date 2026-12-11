@@ -5,10 +5,20 @@ const {
   matchesSetupKey,
   normalizeEmail,
   signAdminToken,
+  signCustomerToken,
   validateCredentials,
   verifyAdminToken,
+  verifyCustomerToken,
   verifyPassword,
 } = require('./auth')
+
+test('keeps admin and customer tokens isolated', () => {
+  const secret = 'test-secret-that-is-at-least-32-bytes'
+  const user = { id: 42, email: 'person@example.com', role: 'customer' }
+  const customerToken = signCustomerToken(user, secret)
+  assert.equal(verifyCustomerToken(customerToken, secret).role, 'customer')
+  assert.throws(() => verifyAdminToken(customerToken, secret))
+})
 
 test('normalizes email and enforces password length and bcrypt byte limits', () => {
   assert.equal(normalizeEmail(' Admin@Example.com '), 'admin@example.com')

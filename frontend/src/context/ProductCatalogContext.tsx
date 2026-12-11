@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react'
+import { apiFetch } from '../api'
 import { products as fallbackProducts, type Product } from '../data/home'
 
 type CatalogContextValue = {
@@ -26,7 +27,7 @@ export function ProductCatalogProvider({ children }: { children: ReactNode }) {
 
   const refreshProducts = useCallback(async () => {
     try {
-      const response = await fetch('/api/products')
+      const response = await apiFetch('/products')
       if (!response.ok) throw new Error(`Catalog request failed (${response.status}).`)
       const catalog = (await response.json()) as Product[]
       setProducts(catalog)

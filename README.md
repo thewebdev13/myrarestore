@@ -66,7 +66,106 @@ is created. Admin passwords are hashed, and JWTs are stored in HttpOnly cookies;
 after one hour. The dashboard seeds the existing starter catalog into a new empty database after
 the admin signs in.
 
+The admin dashboard includes a homepage editor for the hero banner, welcome message,
+promotion banners, mystery-box call-to-action, and story section. Homepage content is saved
+in PostgreSQL and is available on the storefront immediately after publishing.
+
 In development, Vite proxies `/api` requests to the Node server.
+
+### Production deployment
+
+Build and host the frontend separately from the API, or configure a reverse proxy so `/api`
+requests on the frontend origin reach the Node server. If they are on different origins, set
+`frontend/.env.production`:
+
+```dotenv
+VITE_API_URL=https://api.example.com/api
+```
+
+Then set the API environment to the frontend's public origin (comma-separate multiple origins):
+
+```dotenv
+CLIENT_ORIGIN=https://example.com
+COOKIE_SAME_SITE=strict
+COOKIE_SECURE=true
+```
+
+If the frontend and API are on different sites, use `COOKIE_SAME_SITE=none` and
+`COOKIE_SECURE=true`; both origins must use HTTPS. Rebuild the frontend after changing
+`VITE_API_URL`.
+
+### Razorpay checkout
+
+Create a Razorpay account and add the API credentials to `backend/.env`:
+
+```dotenv
+RAZORPAY_KEY_ID=rzp_test_your_key_id
+RAZORPAY_KEY_SECRET=your_key_secret
+```
+
+Use test credentials while testing. Replace them with live credentials only after your store
+is ready for real payments, then restart the API. The checkout uses Razorpay-hosted payment UI,
+and the backend verifies the payment signature before confirming an order. Never expose
+`RAZORPAY_KEY_SECRET` in frontend files or commit it to git.
+
+### Customer accounts
+
+Customers can register and sign in from the storefront, then manage their profile and view
+their order history at `/account`. Customer sessions are separate from administrator sessions.
+Guest checkout remains available.
+
+### Users and roles
+
+Administrators can manage users from **Users** in the admin dashboard:
+
+- **Administrator** — full access, including users, payment settings, products, content,
+  coupons, and orders.
+- **Manager** — manages homepage content, products, coupons, and orders; cannot manage users
+  or payment credentials.
+- **Customer** — can only access their own account profile and order history.
+
+Role permissions are enforced by the API. Assign roles from the Users screen, and use the
+permission guide shown there to review each role before changing access.
+
+### Store settings and marketing
+
+Administrators can enable or disable Razorpay and cash on delivery from **Settings** in the
+dashboard. Razorpay remains unavailable until both credentials are configured.
+
+The **Orders & Marketing** dashboard page lists recent orders, allows status updates, and
+creates percentage or fixed-value coupons. Coupon eligibility, expiration, usage limits,
+minimum order totals, and discounts are validated by the API during checkout.
+
+### Shipping and fulfillment
+
+Administrators can configure shipping from **Settings**:
+
+- Enable or disable delivery
+- Set flat shipping fees and free-shipping thresholds
+- Restrict delivery to selected six-digit PIN codes
+- Configure package weight and dimensions
+- Use manual tracking or Shiprocket shipment creation
+- Store encrypted Shiprocket credentials without editing `.env`
+- Automatically create Shiprocket shipments after payment or COD confirmation
+
+Product editing also includes package weight and dimensions. Checkout validates the delivery PIN
+and receives the shipping fee from the server. Orders can be marked processing, shipped,
+delivered, or cancelled and can store a tracking/AWB number.
+
+### Media library
+
+Products and the homepage hero can select images from the admin media library. Uploads are
+optimized to WebP, stored in `backend/uploads`, and recorded in PostgreSQL. The API serves them
+from `/api/media/...`.
+
+To migrate existing frontend static images into the database-backed media library:
+
+```bash
+cd backend
+npm run migrate:media
+```
+
+For production, mount `backend/uploads` on persistent storage so uploaded files survive deploys.
 
 ## Current features
 

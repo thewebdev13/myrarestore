@@ -2,6 +2,7 @@ import { type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { navLinks } from '../data/home'
 import { useCart } from '../context/CartContext'
+import { useAccount } from '../context/AccountContext'
 import { useWishlist } from '../context/WishlistContext'
 import { CartIcon, HeartIcon } from './Icons'
 
@@ -9,6 +10,7 @@ export default function SiteHeader() {
   const navigate = useNavigate()
   const { cartCount, showToast, openCart } = useCart()
   const { wishlistCount, openWishlist, closeWishlist } = useWishlist()
+  const { customer, loading } = useAccount()
 
   const onSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -62,6 +64,19 @@ export default function SiteHeader() {
           >
             + Surprise Me
           </button>
+          {!loading && (
+            customer ? (
+              <Link to="/account" className="account-menu-button">
+                <span>{customer.firstName.slice(0, 1).toUpperCase()}</span>
+                My Account
+              </Link>
+            ) : (
+              <div className="account-guest-actions">
+                <Link to="/login">Login</Link>
+                <Link to="/register">Register</Link>
+              </div>
+            )
+          )}
           <button className="icon-btn" type="button" aria-label="Wishlist" onClick={openWishlist}>
             <HeartIcon />
             {wishlistCount > 0 ? <span className="badge">{wishlistCount}</span> : null}

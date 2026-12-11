@@ -12,6 +12,10 @@ export type Product = {
   colors: { name: string; hex: string }[]
   details: string[]
   shipping: string[]
+  shippingWeightGrams?: number
+  shippingLengthCm?: number
+  shippingWidthCm?: number
+  shippingHeightCm?: number
 }
 
 export const navLinks = [

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
+import { apiResourceUrl } from '../api'
 import { CartIcon, HeartIcon } from '../components/Icons'
 import ProductCard from '../components/ProductCard'
 import SiteFooter from '../components/SiteFooter'
@@ -54,7 +55,7 @@ export default function ProductPage() {
 
         <section className="pdp">
           <div className={`pdp-media ${product.bg}`}>
-            <img src={product.image} alt={product.name} />
+            <img src={apiResourceUrl(product.image)} alt={product.name} />
           </div>
 
           <div className="pdp-info">
@@ -110,7 +111,7 @@ export default function ProductPage() {
               <button
                 type="button"
                 className="btn-cart"
-                onClick={() => addToCart(product.name, qty)}
+                onClick={() => addToCart(product.name, qty, product.slug)}
               >
                 <CartIcon /> Add to Cart — {formatInr(lineTotal)}
               </button>

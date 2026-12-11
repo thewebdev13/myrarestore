@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
+import { apiResourceUrl } from '../api'
 import { Link } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
+import { useHomeContent } from '../context/HomeContentContext'
 import {
   categories,
   chips,
@@ -18,6 +20,7 @@ import '../styles/mockup.css'
 export default function HomePage() {
   const { addToCart, showToast, toast } = useCart()
   const { products } = useProductCatalog()
+  const { content } = useHomeContent()
   const [activeChip, setActiveChip] = useState('All')
   const [slide, setSlide] = useState(0)
   const [paused, setPaused] = useState(false)
@@ -28,7 +31,14 @@ export default function HomePage() {
     return products.filter((p) => p.tags.includes(activeChip))
   }, [activeChip, products])
 
-  const active = heroSlides[slide]
+  const active = slide === 0
+    ? {
+        ...heroSlides[0],
+        ...content.hero,
+        title: content.hero.title.split(' '),
+        note: heroSlides[0].note,
+      }
+    : heroSlides[slide]
 
   useEffect(() => {
     if (paused) return
@@ -53,7 +63,10 @@ export default function HomePage() {
           <div
             key={item.id}
             className={`hero-bg${index === slide ? ' on' : ''}`}
-            style={{ backgroundImage: `url(${item.image})`, backgroundPosition: item.position }}
+            style={{
+              backgroundImage: `url(${apiResourceUrl(item.image)})`,
+              backgroundPosition: item.position,
+            }}
             aria-hidden={index !== slide}
           />
         ))}
@@ -115,14 +128,15 @@ export default function HomePage() {
       <main className="wrap">
         <div className="welcome">
           <h2>
-            <span className="line">Welcome to</span>
-            <span className="line">
-              My <span>Rare Store!</span>
-            </span>
+            {content.welcome.title.split(' ').reduce<string[]>((lines, word, index, words) => {
+              const lineIndex = index < Math.ceil(words.length / 2) ? 0 : 1
+              lines[lineIndex] = `${lines[lineIndex] ?? ''} ${word}`.trim()
+              return lines
+            }, []).map((line) => (
+              <span className="line" key={line}>{line}</span>
+            ))}
           </h2>
-          <p className="lede">
-            Discover a world of unique, fun and hard-to-find products, curated just for you.
-          </p>
+          <p className="lede">{content.welcome.text}</p>
         </div>
 
         <section className="cats" id="categories">
@@ -178,38 +192,28 @@ export default function HomePage() {
 
         <section className="promo space">
           <div className="promo-copy">
-            <span className="tag">Limited Edition</span>
-            <h2>
-              <span className="line">Fresh from</span>
-              <span className="line">
-                <span>another</span> universe
-              </span>
-            </h2>
-            <p>Quirky. Useful. Impossible to ignore.</p>
+            <span className="tag">{content.promotion.tag}</span>
+            <h2>{content.promotion.title}</h2>
+            <p>{content.promotion.text}</p>
             <a href="#trending" className="btn-light">
-              Explore Collection →
+              {content.promotion.cta} →
             </a>
           </div>
         </section>
 
         <section className="promo lucky">
           <div className="promo-copy">
-            <h2>
-              <span className="line">Feeling</span>
-              <span className="line">
-                lucky? <span>✱</span>
-              </span>
-            </h2>
-            <p>Can&apos;t decide? Let the universe pick something unexpected for you.</p>
+            <h2>{content.lucky.title} <span>✱</span></h2>
+            <p>{content.lucky.text}</p>
             <button
               type="button"
               className="btn-red"
               onClick={() => {
-                addToCart('Mystery Box')
+                addToCart('Mystery Box', 1, 'mystery-box')
                 showToast('Mystery box added to your cart')
               }}
             >
-              Try a Mystery Box →
+              {content.lucky.cta} →
             </button>
           </div>
         </section>
@@ -236,18 +240,10 @@ export default function HomePage() {
           </div>
           <div className="our">
             <div className="eyebrow">Our Story</div>
-            <h2>
-              <span className="line">More than</span>
-              <span className="line">
-                just <span>a store.</span>
-              </span>
-            </h2>
-            <p>
-              My Rare Store brings together unique products, creative finds and everyday curiosities
-              for people who love the uncommon.
-            </p>
+            <h2>{content.story.title}</h2>
+            <p>{content.story.text}</p>
             <a href="#categories" className="btn-primary">
-              Learn More →
+              {content.story.cta} →
             </a>
           </div>
         </section>

@@ -83,11 +83,13 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
 
   const moveToCart = useCallback(
     (name: string) => {
-      addToCart(name)
+      const item = wishlistItems.find((wishlistItem) => wishlistItem.name === name)
+      if (!item) return
+      addToCart(name, 1, item.slug)
       setWishlistItems((items) => items.filter((item) => item.name !== name))
       setWishlistOpen(false)
     },
-    [addToCart],
+    [addToCart, wishlistItems],
   )
 
   const value = useMemo<WishlistContextValue>(

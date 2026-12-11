@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import { apiResourceUrl } from '../api'
 import { formatInr } from '../data/home'
 import { useWishlist } from '../context/WishlistContext'
 import { CartIcon, HeartIcon } from './Icons'
@@ -75,7 +76,7 @@ export default function WishlistDrawer() {
               {wishlistItems.map((item) => (
                 <li key={item.name} className="cart-drawer-item wish-item">
                   <Link to={`/product/${item.slug}`} onClick={closeWishlist}>
-                    <img src={item.image} alt="" />
+                    <img src={apiResourceUrl(item.image)} alt="" />
                   </Link>
                   <div className="cart-drawer-info">
                     <h3>

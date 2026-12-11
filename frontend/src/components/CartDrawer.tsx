@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import { apiResourceUrl } from '../api'
 import { formatInr } from '../data/home'
 import { useCart } from '../context/CartContext'
 import { CartIcon } from './Icons'
@@ -66,7 +67,7 @@ export default function CartDrawer() {
             <ul className="cart-drawer-list">
               {cartItems.map((item) => (
                 <li key={item.name} className="cart-drawer-item">
-                  <img src={item.image} alt="" />
+                  <img src={apiResourceUrl(item.image)} alt="" />
                   <div className="cart-drawer-info">
                     <h3>{item.name}</h3>
                     <b>{formatInr(item.price)}</b>
