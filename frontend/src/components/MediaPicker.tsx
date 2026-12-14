@@ -22,6 +22,35 @@ function formatBytes(bytes: number) {
     : `${Math.round(bytes / 1024)} KB`
 }
 
+let mediaCache: { items: MediaItem[]; fetchedAt: number } | null = null
+let mediaInflight: Promise<MediaItem[]> | null = null
+const MEDIA_CACHE_TTL_MS = 30_000
+
+function invalidateMediaCache() {
+  mediaCache = null
+  mediaInflight = null
+}
+
+async function fetchMediaLibrary(): Promise<MediaItem[]> {
+  if (mediaCache && Date.now() - mediaCache.fetchedAt < MEDIA_CACHE_TTL_MS) {
+    return mediaCache.items
+  }
+  if (mediaInflight) return mediaInflight
+
+  mediaInflight = apiFetch('/admin/media')
+    .then(async (response) => {
+      if (!response.ok) throw new Error(await readError(response))
+      const items = (await response.json()) as MediaItem[]
+      mediaCache = { items, fetchedAt: Date.now() }
+      return items
+    })
+    .finally(() => {
+      mediaInflight = null
+    })
+
+  return mediaInflight
+}
+
 type MediaPickerProps = {
   value?: string
   onChange?: (url: string) => void
@@ -42,33 +71,44 @@ export default function MediaPicker({
   max = 20,
 }: MediaPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [items, setItems] = useState<MediaItem[]>([])
+  const selectedRef = useRef(selected)
+  const valueRef = useRef(value)
+  const [items, setItems] = useState<MediaItem[]>(mediaCache?.items ?? [])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<string[]>([])
 
-  const loadMedia = async () => {
-    setLoading(true)
-    try {
-      const response = await apiFetch('/admin/media')
-      if (!response.ok) throw new Error(await readError(response))
-      setItems((await response.json()) as MediaItem[])
-      setError(null)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load media.')
-    } finally {
-      setLoading(false)
-    }
-  }
+  selectedRef.current = selected
+  valueRef.current = value
 
   useEffect(() => {
-    if (open) {
-      setPending(multiple ? [...selected] : value ? [value] : [])
-      void loadMedia()
+    if (!open) return
+
+    setPending(multiple ? [...selectedRef.current] : valueRef.current ? [valueRef.current] : [])
+
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+
+    void fetchMediaLibrary()
+      .then((next) => {
+        if (!cancelled) setItems(next)
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : 'Could not load media.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
     }
-  }, [open, multiple, selected, value])
+  }, [open, multiple])
 
   const uploadImage = async (file: File | undefined) => {
     if (!file) return
@@ -83,6 +123,7 @@ export default function MediaPicker({
       })
       if (!response.ok) throw new Error(await readError(response))
       const uploaded = (await response.json()) as MediaItem
+      invalidateMediaCache()
       setItems((current) => [uploaded, ...current])
       if (multiple) {
         setPending((current) =>
@@ -107,6 +148,7 @@ export default function MediaPicker({
     try {
       const response = await apiFetch(`/admin/media/${item.id}`, { method: 'DELETE' })
       if (!response.ok) throw new Error(await readError(response))
+      invalidateMediaCache()
       setItems((current) => current.filter((media) => media.id !== item.id))
       setPending((current) => current.filter((url) => url !== item.url))
       if (!multiple && value === item.url) onChange?.('')
