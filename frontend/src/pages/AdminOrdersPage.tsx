@@ -63,11 +63,16 @@ function formatMoney(paise: number) {
   return `₹${(paise / 100).toLocaleString('en-IN')}`
 }
 
-export default function AdminOrdersPage() {
+export default function AdminOrdersPage({
+  section = 'orders',
+}: {
+  section?: 'orders' | 'coupons'
+}) {
   const [orders, setOrders] = useState<Order[]>([])
   const [coupons, setCoupons] = useState<Coupon[]>([])
   const [draft, setDraft] = useState(EMPTY_COUPON)
   const [editingId, setEditingId] = useState<number | null>(null)
+  const [showCouponForm, setShowCouponForm] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -112,6 +117,14 @@ export default function AdminOrdersPage() {
     void load()
   }, [])
 
+  useEffect(() => {
+    if (section !== 'coupons') {
+      setShowCouponForm(false)
+      setEditingId(null)
+      setDraft(EMPTY_COUPON)
+    }
+  }, [section])
+
   const saveCoupon = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setSaving(true)
@@ -143,11 +156,20 @@ export default function AdminOrdersPage() {
       setNotice(editingId ? 'Coupon updated.' : 'Coupon created.')
       setDraft(EMPTY_COUPON)
       setEditingId(null)
+      setShowCouponForm(false)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save coupon.')
     } finally {
       setSaving(false)
     }
+  }
+
+  const startCreateCoupon = () => {
+    setDraft(EMPTY_COUPON)
+    setEditingId(null)
+    setShowCouponForm(true)
+    setError(null)
+    setNotice(null)
   }
 
   const editCoupon = (coupon: Coupon) => {
@@ -162,6 +184,16 @@ export default function AdminOrdersPage() {
       expiresAt: coupon.expiresAt ? coupon.expiresAt.slice(0, 10) : null,
     })
     setEditingId(coupon.id)
+    setShowCouponForm(true)
+    setError(null)
+    setNotice(null)
+  }
+
+  const cancelCouponForm = () => {
+    setDraft(EMPTY_COUPON)
+    setEditingId(null)
+    setShowCouponForm(false)
+    setError(null)
   }
 
   const removeCoupon = async (coupon: Coupon) => {
@@ -170,6 +202,7 @@ export default function AdminOrdersPage() {
       const response = await apiFetch(`/admin/coupons/${coupon.id}`, { method: 'DELETE' })
       if (!response.ok) throw new Error(await readError(response))
       setCoupons((current) => current.filter((item) => item.id !== coupon.id))
+      if (editingId === coupon.id) cancelCouponForm()
       setNotice('Coupon deleted.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not delete coupon.')
@@ -278,51 +311,68 @@ export default function AdminOrdersPage() {
   }
 
   return (
-    <section>
+    <section className="commerce-section">
       <div className="dashboard-section-heading">
-        <span className="dashboard-eyebrow">SALES & MARKETING</span>
-        <h2>Orders & coupons</h2>
-        <p>Track customer orders and create discounts for your store.</p>
+        <div>
+          <span className="dashboard-eyebrow">
+            {section === 'orders' ? 'SALES' : 'MARKETING'}
+          </span>
+          <h2>{section === 'orders' ? 'Orders' : 'Coupons'}</h2>
+          <p>
+            {section === 'orders'
+              ? 'Track payments, fulfillment, and tracking for customer orders.'
+              : 'Create and manage discount codes for your storefront.'}
+          </p>
+        </div>
       </div>
 
-      {error && <div className="admin-alert" role="alert">{error}</div>}
-      {notice && <div className="admin-success" role="status">{notice}</div>}
+      {error && (
+        <div className="admin-alert" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="admin-success" role="status">
+          {notice}
+        </div>
+      )}
 
       {loading ? (
-        <p className="admin-empty">Loading orders and coupons…</p>
-      ) : (
+        <p className="admin-empty">Loading…</p>
+      ) : section === 'coupons' ? (
         <>
           <div className="dashboard-stats commerce-stats">
             <article>
-              <span className="dashboard-stat-icon red">↗</span>
-              <div><small>Total orders</small><strong>{orders.length}</strong></div>
-            </article>
-            <article>
               <span className="dashboard-stat-icon amber">%</span>
-              <div><small>Active coupons</small><strong>{coupons.filter((coupon) => coupon.active).length}</strong></div>
+              <div>
+                <small>Active coupons</small>
+                <strong>{coupons.filter((coupon) => coupon.active).length}</strong>
+              </div>
             </article>
             <article>
-              <span className="dashboard-stat-icon green">₹</span>
+              <span className="dashboard-stat-icon green">#</span>
               <div>
-                <small>Paid revenue</small>
-                <strong>
-                  {formatMoney(
-                    orders
-                      .filter((order) => ['paid', 'cod_confirmed'].includes(order.status))
-                      .reduce((sum, order) => sum + order.amount_paise, 0),
-                  )}
-                </strong>
+                <small>Total coupons</small>
+                <strong>{coupons.length}</strong>
               </div>
             </article>
           </div>
 
-          <div className="commerce-grid">
-            <article className="dashboard-card">
+          {showCouponForm ? (
+            <article className="dashboard-card coupon-editor-card">
               <div className="dashboard-card-heading">
                 <div>
                   <span className="dashboard-eyebrow">COUPONS</span>
-                  <h2>{editingId ? 'Edit coupon' : 'Create coupon'}</h2>
+                  <h2>{editingId ? 'Edit coupon' : 'Add new coupon'}</h2>
+                  <p>
+                    {editingId
+                      ? 'Update this discount code and its usage rules.'
+                      : 'Create a discount code customers can apply at checkout.'}
+                  </p>
                 </div>
+                <button type="button" className="admin-secondary-button" onClick={cancelCouponForm}>
+                  ← Back to list
+                </button>
               </div>
               <form className="dashboard-home-form" onSubmit={saveCoupon}>
                 <div className="dashboard-field-grid">
@@ -355,7 +405,9 @@ export default function AdminOrdersPage() {
                       min="1"
                       max={draft.type === 'percentage' ? 100 : undefined}
                       value={draft.value}
-                      onChange={(event) => setDraft({ ...draft, value: Number(event.target.value) })}
+                      onChange={(event) =>
+                        setDraft({ ...draft, value: Number(event.target.value) })
+                      }
                     />
                   </label>
                   <label>
@@ -379,7 +431,9 @@ export default function AdminOrdersPage() {
                       onChange={(event) =>
                         setDraft({
                           ...draft,
-                          maxDiscount: event.target.value ? Number(event.target.value) * 100 : null,
+                          maxDiscount: event.target.value
+                            ? Number(event.target.value) * 100
+                            : null,
                         })
                       }
                     />
@@ -422,55 +476,128 @@ export default function AdminOrdersPage() {
                   <button type="submit" className="admin-primary-button" disabled={saving}>
                     {saving ? 'Saving…' : editingId ? 'Update coupon' : 'Create coupon'}
                   </button>
-                  {editingId && (
-                    <button
-                      type="button"
-                      className="admin-secondary-button"
-                      onClick={() => {
-                        setEditingId(null)
-                        setDraft(EMPTY_COUPON)
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  )}
+                  <button type="button" className="admin-secondary-button" onClick={cancelCouponForm}>
+                    Cancel
+                  </button>
                 </div>
               </form>
             </article>
-
+          ) : (
             <article className="dashboard-card coupon-list-card">
               <div className="dashboard-card-heading">
-                <div><span className="dashboard-eyebrow">ACTIVE OFFERS</span><h2>Coupon list</h2></div>
+                <div>
+                  <span className="dashboard-eyebrow">ACTIVE OFFERS</span>
+                  <h2>
+                    All coupons <span className="admin-count">{coupons.length}</span>
+                  </h2>
+                  <p>Discount codes available for checkout on your storefront.</p>
+                </div>
+                <button type="button" className="admin-primary-button" onClick={startCreateCoupon}>
+                  + Add new coupon
+                </button>
               </div>
+
               {coupons.length === 0 ? (
-                <p className="admin-empty">No coupons created yet.</p>
+                <div className="admin-empty-state">
+                  <p className="admin-empty">No coupons created yet.</p>
+                  <button type="button" className="admin-primary-button" onClick={startCreateCoupon}>
+                    Create your first coupon
+                  </button>
+                </div>
               ) : (
-                <div className="coupon-list">
-                  {coupons.map((coupon) => (
-                    <div className="coupon-row" key={coupon.id}>
-                      <div>
-                        <strong>{coupon.code}</strong>
-                        <span>
-                          {coupon.type === 'percentage' ? `${coupon.value}%` : formatMoney(coupon.value * 100)}
-                          {' · '}
-                          {coupon.usedCount}/{coupon.usageLimit ?? '∞'} used
-                        </span>
-                      </div>
-                      <span className={`status-pill ${coupon.active ? 'success' : 'muted'}`}>
-                        {coupon.active ? 'Active' : 'Disabled'}
-                      </span>
-                      <button type="button" onClick={() => editCoupon(coupon)}>Edit</button>
-                      <button type="button" className="danger-link" onClick={() => void removeCoupon(coupon)}>Delete</button>
-                    </div>
-                  ))}
+                <div className="products-table-wrap">
+                  <table className="products-table">
+                    <thead>
+                      <tr>
+                        <th>Code</th>
+                        <th>Discount</th>
+                        <th>Usage</th>
+                        <th>Expires</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {coupons.map((coupon) => (
+                        <tr key={coupon.id}>
+                          <td>
+                            <strong>{coupon.code}</strong>
+                          </td>
+                          <td>
+                            {coupon.type === 'percentage'
+                              ? `${coupon.value}%`
+                              : formatMoney(coupon.value * 100)}
+                            {coupon.minSubtotal > 0
+                              ? ` · min ${formatMoney(coupon.minSubtotal)}`
+                              : ''}
+                          </td>
+                          <td>
+                            {coupon.usedCount}/{coupon.usageLimit ?? '∞'}
+                          </td>
+                          <td>
+                            {coupon.expiresAt
+                              ? new Date(coupon.expiresAt).toLocaleDateString('en-IN')
+                              : 'No expiry'}
+                          </td>
+                          <td>
+                            <span className={`status-pill ${coupon.active ? 'success' : 'muted'}`}>
+                              {coupon.active ? 'Active' : 'Disabled'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="products-table-actions">
+                              <button type="button" onClick={() => editCoupon(coupon)}>
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="danger-link"
+                                onClick={() => void removeCoupon(coupon)}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
+            </article>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="dashboard-stats commerce-stats">
+            <article>
+              <span className="dashboard-stat-icon red">↗</span>
+              <div>
+                <small>Total orders</small>
+                <strong>{orders.length}</strong>
+              </div>
+            </article>
+            <article>
+              <span className="dashboard-stat-icon green">₹</span>
+              <div>
+                <small>Paid revenue</small>
+                <strong>
+                  {formatMoney(
+                    orders
+                      .filter((order) => ['paid', 'cod_confirmed'].includes(order.status))
+                      .reduce((sum, order) => sum + order.amount_paise, 0),
+                  )}
+                </strong>
+              </div>
             </article>
           </div>
 
           <article className="dashboard-card orders-card">
             <div className="dashboard-card-heading">
-              <div><span className="dashboard-eyebrow">RECENT SALES</span><h2>Orders</h2></div>
+              <div>
+                <span className="dashboard-eyebrow">RECENT SALES</span>
+                <h2>Orders</h2>
+              </div>
             </div>
             {orders.length === 0 ? (
               <p className="admin-empty">No orders yet.</p>
@@ -496,13 +623,23 @@ export default function AdminOrdersPage() {
                           <small>{new Date(order.created_at).toLocaleDateString('en-IN')}</small>
                         </td>
                         <td>
-                          <strong>{order.customer.firstName} {order.customer.lastName}</strong>
+                          <strong>
+                            {order.customer.firstName} {order.customer.lastName}
+                          </strong>
                           <small>{order.customer.email}</small>
                         </td>
-                        <td>{order.items.map((item) => `${item.quantity}× ${item.name}`).join(', ')}</td>
+                        <td>
+                          {order.items
+                            .map((item) => `${item.quantity}× ${item.name}`)
+                            .join(', ')}
+                        </td>
                         <td>
                           <strong>{formatMoney(order.amount_paise)}</strong>
-                          {order.coupon_code && <small>{order.coupon_code} · -{formatMoney(order.discount_paise)}</small>}
+                          {order.coupon_code && (
+                            <small>
+                              {order.coupon_code} · -{formatMoney(order.discount_paise)}
+                            </small>
+                          )}
                         </td>
                         <td>{order.payment_method === 'razorpay' ? 'Razorpay' : 'COD'}</td>
                         <td>
@@ -558,7 +695,9 @@ export default function AdminOrdersPage() {
                             }
                           />
                           <div>
-                            <button type="button" onClick={() => void updateFulfillment(order)}>Save</button>
+                            <button type="button" onClick={() => void updateFulfillment(order)}>
+                              Save
+                            </button>
                             {order.tracking_number && (
                               <button type="button" onClick={() => void loadTracking(order)}>
                                 Track

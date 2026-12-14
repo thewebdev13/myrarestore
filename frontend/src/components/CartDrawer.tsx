@@ -75,7 +75,7 @@ export default function CartDrawer() {
                       <button
                         type="button"
                         aria-label={`Decrease ${item.name}`}
-                        onClick={() => updateQty(item.name, item.qty - 1)}
+                        onClick={() => updateQty(item.name, item.qty - 1, item.variantId)}
                       >
                         −
                       </button>
@@ -83,7 +83,7 @@ export default function CartDrawer() {
                       <button
                         type="button"
                         aria-label={`Increase ${item.name}`}
-                        onClick={() => updateQty(item.name, item.qty + 1)}
+                        onClick={() => updateQty(item.name, item.qty + 1, item.variantId)}
                       >
                         +
                       </button>
@@ -93,7 +93,7 @@ export default function CartDrawer() {
                     type="button"
                     className="cart-drawer-remove"
                     aria-label={`Remove ${item.name}`}
-                    onClick={() => removeFromCart(item.name)}
+                    onClick={() => removeFromCart(item.name, item.variantId)}
                   >
                     ×
                   </button>

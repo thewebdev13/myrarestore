@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useLocation } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { apiFetch } from '../api'
 import { useAccount, type Customer } from '../context/AccountContext'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
+import { EyeIcon, EyeOffIcon } from '../components/Icons'
 import '../styles/account.css'
 
 async function readError(response: Response) {
@@ -14,13 +15,27 @@ async function readError(response: Response) {
 export default function AccountAuthPage() {
   const { customer, setCustomer } = useAccount()
   const location = useLocation()
+  const navigate = useNavigate()
   const [mode, setMode] = useState<'login' | 'register'>(
     location.pathname === '/register' ? 'register' : 'login',
   )
+  const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  useEffect(() => {
+    setMode(location.pathname === '/register' ? 'register' : 'login')
+    setShowPassword(false)
+    setError(null)
+  }, [location.pathname])
+
   if (customer) return <Navigate to="/account" replace />
+
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next)
+    setError(null)
+    navigate(next === 'register' ? '/register' : '/login')
+  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -77,14 +92,14 @@ export default function AccountAuthPage() {
             <button
               type="button"
               className={mode === 'login' ? 'active' : undefined}
-              onClick={() => setMode('login')}
+              onClick={() => switchMode('login')}
             >
               Login
             </button>
             <button
               type="button"
               className={mode === 'register' ? 'active' : undefined}
-              onClick={() => setMode('register')}
+              onClick={() => switchMode('register')}
             >
               Register
             </button>
@@ -115,16 +130,28 @@ export default function AccountAuthPage() {
                 <input type="tel" name="phone" autoComplete="tel" />
               </label>
             )}
-            <label>
+            <label className="account-password-field">
               Password
-              <input
-                required
-                type="password"
-                name="password"
-                minLength={12}
-                maxLength={72}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              />
+              <span className="account-password-input">
+                <input
+                  required
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  minLength={12}
+                  maxLength={72}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                />
+                <button
+                  type="button"
+                  className="account-password-toggle"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </span>
               {mode === 'register' && <small>Use at least 12 characters.</small>}
             </label>
             <button type="submit" className="account-primary-button" disabled={busy}>
@@ -132,7 +159,9 @@ export default function AccountAuthPage() {
             </button>
           </form>
 
-          <Link to="/" className="account-back">← Continue shopping</Link>
+          <Link to="/" className="account-back">
+            ← Continue shopping
+          </Link>
         </section>
       </main>
       <SiteFooter />

@@ -148,7 +148,11 @@ export default function CheckoutPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pin,
-          items: cartItems.map((item) => ({ slug: item.slug, quantity: item.qty })),
+          items: cartItems.map((item) => ({
+            slug: item.slug,
+            quantity: item.qty,
+            variantId: item.variantId,
+          })),
         }),
       })
       if (!response.ok) throw new Error(await readError(response))
@@ -195,6 +199,7 @@ export default function CheckoutPage() {
     const items = cartItems.map((item) => ({
       slug: item.slug,
       quantity: item.qty,
+      variantId: item.variantId,
     }))
 
     try {

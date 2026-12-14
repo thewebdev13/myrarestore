@@ -1,0 +1,573 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { apiFetch } from '../api'
+import MediaPicker from '../components/MediaPicker'
+import '../styles/admin-manage.css'
+
+type PageSection = {
+  heading: string
+  body: string[]
+}
+
+type CmsPage = {
+  id: number
+  slug: string
+  title: string
+  eyebrow: string
+  summary: string
+  contentHtml: string
+  sections: PageSection[]
+  image: string
+  published: boolean
+  seoTitle: string
+  seoDescription: string
+  seoKeywords: string
+  updatedAt?: string
+}
+
+type SectionDraft = {
+  key: number
+  heading: string
+  bodyText: string
+}
+
+type PageDraft = {
+  slug: string
+  title: string
+  eyebrow: string
+  summary: string
+  contentHtml: string
+  sections: SectionDraft[]
+  image: string
+  published: boolean
+  seoTitle: string
+  seoDescription: string
+  seoKeywords: string
+}
+
+const EMPTY_DRAFT: PageDraft = {
+  slug: '',
+  title: '',
+  eyebrow: '',
+  summary: '',
+  contentHtml: '',
+  sections: [],
+  image: '',
+  published: true,
+  seoTitle: '',
+  seoDescription: '',
+  seoKeywords: '',
+}
+
+let sectionKey = 0
+const nextSectionKey = () => (sectionKey += 1)
+
+async function readError(response: Response) {
+  const result = (await response.json().catch(() => null)) as { error?: string } | null
+  return result?.error ?? `Request failed (${response.status}).`
+}
+
+function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+function toDraft(page: CmsPage): PageDraft {
+  return {
+    slug: page.slug,
+    title: page.title,
+    eyebrow: page.eyebrow ?? '',
+    summary: page.summary ?? '',
+    contentHtml: page.contentHtml ?? '',
+    sections: (page.sections ?? []).map((section) => ({
+      key: nextSectionKey(),
+      heading: section.heading,
+      bodyText: (section.body ?? []).join('\n'),
+    })),
+    image: page.image ?? '',
+    published: page.published,
+    seoTitle: page.seoTitle ?? '',
+    seoDescription: page.seoDescription ?? '',
+    seoKeywords: page.seoKeywords ?? '',
+  }
+}
+
+export default function AdminPagesPage() {
+  const [pages, setPages] = useState<CmsPage[]>([])
+  const [view, setView] = useState<'list' | 'editor'>('list')
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [draft, setDraft] = useState<PageDraft>(EMPTY_DRAFT)
+  const [slugTouched, setSlugTouched] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    apiFetch('/admin/pages')
+      .then(async (response) => {
+        if (!response.ok) throw new Error(await readError(response))
+        const result = (await response.json()) as CmsPage[]
+        if (active) setPages(result)
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Could not load pages.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const update = <K extends keyof PageDraft>(key: K, value: PageDraft[K]) => {
+    setDraft((current) => ({ ...current, [key]: value }))
+  }
+
+  const startCreate = () => {
+    setDraft(EMPTY_DRAFT)
+    setEditingId(null)
+    setSlugTouched(false)
+    setView('editor')
+    setError(null)
+    setNotice(null)
+  }
+
+  const startEdit = (page: CmsPage) => {
+    setDraft(toDraft(page))
+    setEditingId(page.id)
+    setSlugTouched(true)
+    setView('editor')
+    setError(null)
+    setNotice(null)
+  }
+
+  const backToList = () => {
+    setView('list')
+    setEditingId(null)
+    setDraft(EMPTY_DRAFT)
+  }
+
+  const changeTitle = (title: string) => {
+    setDraft((current) => ({
+      ...current,
+      title,
+      slug: editingId === null && !slugTouched ? slugify(title) : current.slug,
+    }))
+  }
+
+  const updateSection = (key: number, changes: Partial<SectionDraft>) => {
+    setDraft((current) => ({
+      ...current,
+      sections: current.sections.map((section) =>
+        section.key === key ? { ...section, ...changes } : section,
+      ),
+    }))
+  }
+
+  const addSection = () => {
+    setDraft((current) => ({
+      ...current,
+      sections: [...current.sections, { key: nextSectionKey(), heading: '', bodyText: '' }],
+    }))
+  }
+
+  const removeSection = (key: number) => {
+    setDraft((current) => ({
+      ...current,
+      sections: current.sections.filter((section) => section.key !== key),
+    }))
+  }
+
+  const moveSection = (index: number, direction: -1 | 1) => {
+    setDraft((current) => {
+      const target = index + direction
+      if (target < 0 || target >= current.sections.length) return current
+      const sections = [...current.sections]
+      ;[sections[index], sections[target]] = [sections[target], sections[index]]
+      return { ...current, sections }
+    })
+  }
+
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setSaving(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const response = await apiFetch(
+        editingId === null ? '/admin/pages' : `/admin/pages/${editingId}`,
+        {
+          method: editingId === null ? 'POST' : 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            slug: draft.slug.trim(),
+            title: draft.title.trim(),
+            eyebrow: draft.eyebrow.trim(),
+            summary: draft.summary.trim(),
+            contentHtml: draft.contentHtml,
+            sections: draft.sections.map((section) => ({
+              heading: section.heading.trim(),
+              body: section.bodyText
+                .split('\n')
+                .map((line) => line.trim())
+                .filter(Boolean),
+            })),
+            image: draft.image,
+            published: draft.published,
+            seoTitle: draft.seoTitle.trim(),
+            seoDescription: draft.seoDescription.trim(),
+            seoKeywords: draft.seoKeywords.trim(),
+          }),
+        },
+      )
+      if (!response.ok) throw new Error(await readError(response))
+      const saved = (await response.json()) as CmsPage
+      setPages((current) =>
+        (editingId === null
+          ? [...current, saved]
+          : current.map((page) => (page.id === saved.id ? saved : page))
+        ).sort((a, b) => a.title.localeCompare(b.title)),
+      )
+      setNotice(editingId === null ? 'Page created.' : 'Page updated.')
+      setEditingId(saved.id)
+      setDraft(toDraft(saved))
+      setSlugTouched(true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save page.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async (page: CmsPage) => {
+    if (!window.confirm(`Delete page "${page.title}"?`)) return
+    setError(null)
+    setNotice(null)
+    try {
+      const response = await apiFetch(`/admin/pages/${page.id}`, { method: 'DELETE' })
+      if (!response.ok) throw new Error(await readError(response))
+      setPages((current) => current.filter((item) => item.id !== page.id))
+      if (editingId === page.id) backToList()
+      setNotice('Page deleted.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not delete page.')
+    }
+  }
+
+  if (view === 'editor') {
+    return (
+      <section>
+        <div className="admin-heading-row">
+          <div className="dashboard-section-heading">
+            <span className="dashboard-eyebrow">{editingId === null ? 'NEW PAGE' : 'EDIT PAGE'}</span>
+            <h2>{editingId === null ? 'Create page' : draft.title || 'Edit page'}</h2>
+            <p>Publish informational pages such as policies, FAQs and about us.</p>
+          </div>
+          <div className="admin-heading-actions">
+            {editingId !== null && draft.slug && (
+              <Link
+                to={`/page/${draft.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                className="admin-secondary-button"
+                style={{ display: 'inline-flex', alignItems: 'center' }}
+              >
+                View page
+              </Link>
+            )}
+            <button type="button" className="admin-secondary-button" onClick={backToList}>
+              Back to pages
+            </button>
+          </div>
+        </div>
+
+        {error && <div className="admin-alert" role="alert">{error}</div>}
+        {notice && <div className="admin-success" role="status">{notice}</div>}
+
+        <form className="dashboard-home-form admin-split-main" onSubmit={save}>
+          <article className="dashboard-card">
+            <div className="dashboard-card-heading">
+              <div>
+                <span className="dashboard-eyebrow">CONTENT</span>
+                <h2>Page details</h2>
+              </div>
+            </div>
+            <div className="dashboard-field-grid">
+              <label>
+                Title
+                <input
+                  required
+                  maxLength={200}
+                  value={draft.title}
+                  onChange={(event) => changeTitle(event.target.value)}
+                />
+              </label>
+              <label>
+                Slug
+                <input
+                  required
+                  maxLength={120}
+                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                  title="Lowercase letters, numbers, and hyphens"
+                  value={draft.slug}
+                  onChange={(event) => {
+                    setSlugTouched(true)
+                    update('slug', event.target.value)
+                  }}
+                />
+              </label>
+              <label>
+                Eyebrow
+                <input
+                  maxLength={80}
+                  value={draft.eyebrow}
+                  placeholder="e.g. Legal, Support"
+                  onChange={(event) => update('eyebrow', event.target.value)}
+                />
+              </label>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.published}
+                  onChange={(event) => update('published', event.target.checked)}
+                />
+                Published
+              </label>
+            </div>
+            <label>
+              Summary
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={draft.summary}
+                onChange={(event) => update('summary', event.target.value)}
+              />
+            </label>
+            <label>
+              Content (HTML)
+              <textarea
+                rows={12}
+                className="admin-code-input"
+                value={draft.contentHtml}
+                placeholder="<h2>Heading</h2><p>Paragraph…</p>"
+                onChange={(event) => update('contentHtml', event.target.value)}
+              />
+            </label>
+            <div className="admin-media-field">
+              <MediaPicker
+                label="Page image"
+                value={draft.image}
+                onChange={(url) => setDraft((current) => ({ ...current, image: url }))}
+              />
+            </div>
+          </article>
+
+          <article className="dashboard-card">
+            <div className="dashboard-card-heading">
+              <div>
+                <span className="dashboard-eyebrow">SECTIONS</span>
+                <h2>Content sections <span className="admin-count">{draft.sections.length}</span></h2>
+                <p>Each section has a heading and one paragraph per line.</p>
+              </div>
+              <button type="button" className="admin-secondary-button" onClick={addSection}>
+                Add section
+              </button>
+            </div>
+            {draft.sections.length === 0 ? (
+              <p className="admin-empty">No sections yet.</p>
+            ) : (
+              <div className="admin-section-editor">
+                {draft.sections.map((section, index) => (
+                  <div key={section.key} className="admin-section-block">
+                    <div className="admin-section-block-head">
+                      <strong>Section {index + 1}</strong>
+                      <div className="admin-table-actions">
+                        <button
+                          type="button"
+                          className="admin-text-button"
+                          disabled={index === 0}
+                          onClick={() => moveSection(index, -1)}
+                        >
+                          Up
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-text-button"
+                          disabled={index === draft.sections.length - 1}
+                          onClick={() => moveSection(index, 1)}
+                        >
+                          Down
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-delete-button"
+                          onClick={() => removeSection(section.key)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                    <label>
+                      Heading
+                      <input
+                        required
+                        maxLength={200}
+                        value={section.heading}
+                        onChange={(event) => updateSection(section.key, { heading: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Body (one paragraph per line)
+                      <textarea
+                        rows={4}
+                        value={section.bodyText}
+                        onChange={(event) => updateSection(section.key, { bodyText: event.target.value })}
+                      />
+                    </label>
+                  </div>
+                ))}
+              </div>
+            )}
+          </article>
+
+          <article className="dashboard-card">
+            <div className="dashboard-card-heading">
+              <div>
+                <span className="dashboard-eyebrow">SEO</span>
+                <h2>Search appearance</h2>
+              </div>
+            </div>
+            <div className="dashboard-field-grid">
+              <label>
+                SEO title
+                <input
+                  maxLength={120}
+                  value={draft.seoTitle}
+                  onChange={(event) => update('seoTitle', event.target.value)}
+                />
+              </label>
+              <label>
+                SEO keywords
+                <input
+                  maxLength={300}
+                  value={draft.seoKeywords}
+                  placeholder="comma, separated, keywords"
+                  onChange={(event) => update('seoKeywords', event.target.value)}
+                />
+              </label>
+            </div>
+            <label>
+              SEO description
+              <textarea
+                rows={3}
+                maxLength={320}
+                value={draft.seoDescription}
+                onChange={(event) => update('seoDescription', event.target.value)}
+              />
+            </label>
+          </article>
+
+          <div className="dashboard-form-actions">
+            <button type="submit" className="admin-primary-button" disabled={saving}>
+              {saving ? 'Saving…' : editingId === null ? 'Create page' : 'Save page'}
+            </button>
+            <button type="button" className="admin-secondary-button" onClick={backToList}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+    )
+  }
+
+  return (
+    <section>
+      <div className="admin-heading-row">
+        <div className="dashboard-section-heading">
+          <span className="dashboard-eyebrow">CONTENT</span>
+          <h2>Pages</h2>
+          <p>Manage informational pages shown on your storefront.</p>
+        </div>
+        <div className="admin-heading-actions">
+          <button type="button" className="admin-primary-button" onClick={startCreate}>
+            Add New Page
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="admin-alert" role="alert">{error}</div>}
+      {notice && <div className="admin-success" role="status">{notice}</div>}
+
+      {loading ? (
+        <p className="admin-empty">Loading pages…</p>
+      ) : pages.length === 0 ? (
+        <div className="admin-empty-state">
+          <p>No pages yet.</p>
+          <button type="button" className="admin-primary-button" onClick={startCreate}>
+            Create your first page
+          </button>
+        </div>
+      ) : (
+        <article className="dashboard-card">
+          <div className="products-table-wrap">
+            <table className="products-table">
+              <thead>
+                <tr>
+                  <th>Page</th>
+                  <th>Slug</th>
+                  <th>Status</th>
+                  <th>Updated</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pages.map((page) => (
+                  <tr key={page.id}>
+                    <td>
+                      <strong>{page.title}</strong>
+                      {page.eyebrow && <small style={{ display: 'block', color: '#73737c' }}>{page.eyebrow}</small>}
+                    </td>
+                    <td><code>/page/{page.slug}</code></td>
+                    <td>
+                      <span className={`admin-status-pill${page.published ? '' : ' off'}`}>
+                        {page.published ? 'Published' : 'Draft'}
+                      </span>
+                    </td>
+                    <td>
+                      {page.updatedAt ? new Date(page.updatedAt).toLocaleDateString('en-IN') : '—'}
+                    </td>
+                    <td>
+                      <div className="admin-table-actions">
+                        <button type="button" className="admin-text-button" onClick={() => startEdit(page)}>
+                          Edit
+                        </button>
+                        <Link
+                          to={`/page/${page.slug}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="admin-text-button"
+                        >
+                          View
+                        </Link>
+                        <button type="button" className="admin-delete-button" onClick={() => void remove(page)}>
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </article>
+      )}
+    </section>
+  )
+}

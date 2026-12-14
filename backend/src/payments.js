@@ -63,6 +63,13 @@ function validateCartItems(items) {
     ) {
       return 'Each cart item needs a valid slug and quantity.'
     }
+    if (
+      item.variantId !== undefined &&
+      item.variantId !== null &&
+      (typeof item.variantId !== 'string' || item.variantId.length > 80)
+    ) {
+      return 'Each cart item variant id must be a short string.'
+    }
   }
 
   return null

@@ -21,7 +21,22 @@ const {
 } = require('./auth')
 const { initializeDatabase, pool, toProduct } = require('./db')
 const { toHomeContent, validateHomeContent } = require('./content')
-const { validateProduct } = require('./products')
+const { toSeoSettings, validateProduct, validateSeoSettings } = require('./products')
+const {
+  sanitizeSiteSettings,
+  toSiteSettings,
+  validateSiteSettings,
+} = require('./site-settings')
+const {
+  toCategory,
+  toCmsPage,
+  toEmailTemplate,
+  toTag,
+  validateCategory,
+  validateCmsPage,
+  validateEmailTemplate,
+  validateTag,
+} = require('./cms')
 const { calculateCouponDiscount, validateCoupon } = require('./commerce')
 const { hasPermission, ROLE_PERMISSIONS, validateUser } = require('./roles')
 const { decryptSecret, encryptSecret } = require('./secrets')
@@ -43,6 +58,8 @@ const {
   validateCustomer,
   verifyRazorpaySignature,
 } = require('./payments')
+const { loadEmailSettings, sendTestEmail, sendWelcomeEmail } = require('./mail')
+const { validateEmailSettings } = require('./email-settings')
 
 const app = express()
 const PORT = process.env.PORT || 4000
@@ -197,7 +214,7 @@ async function createShipmentForOrder(orderId) {
 async function resolveCartItems(requestedItems) {
   const slugs = [...new Set(requestedItems.map((item) => item.slug))]
   const { rows: products } = await pool.query(
-    `SELECT slug, name, price, image, shipping_weight_grams,
+    `SELECT slug, name, price, image, variants, shipping_weight_grams,
             shipping_length_cm, shipping_width_cm, shipping_height_cm
        FROM products
       WHERE slug = ANY($1::text[])`,
@@ -212,11 +229,49 @@ async function resolveCartItems(requestedItems) {
     if (!product) {
       throw Object.assign(new Error('A cart item is no longer available.'), { status: 409 })
     }
+
+    const variants = Array.isArray(product.variants) ? product.variants : []
+    let variant = null
+    if (item.variantId) {
+      variant = variants.find((entry) => entry && entry.id === item.variantId) || null
+      if (!variant) {
+        throw Object.assign(new Error('A selected product option is no longer available.'), {
+          status: 409,
+        })
+      }
+    } else if (variants.length === 1) {
+      variant = variants[0]
+    }
+
+    if (variant && typeof variant.stock === 'number' && !variant.allowBackorder) {
+      if (variant.stock <= 0) {
+        throw Object.assign(new Error(`${product.name} is out of stock.`), { status: 409 })
+      }
+      if (item.quantity > variant.stock) {
+        throw Object.assign(
+          new Error(
+            `Only ${variant.stock} unit${variant.stock === 1 ? '' : 's'} of ${product.name} ${
+              variant.size || variant.color
+                ? `(${[variant.size, variant.color].filter(Boolean).join(' / ')}) `
+                : ''
+            }are available.`,
+          ),
+          { status: 409 },
+        )
+      }
+    }
+
+    const unitPrice = Number(variant?.price ?? product.price)
+    const labelParts = [variant?.size, variant?.color].filter(Boolean)
+    const displayName =
+      labelParts.length > 0 ? `${product.name} (${labelParts.join(' / ')})` : product.name
+
     return {
       slug: product.slug,
-      name: product.name,
-      pricePaise: Math.round(Number(product.price) * 100),
-      image: product.image,
+      variantId: variant?.id || null,
+      name: displayName,
+      pricePaise: Math.round(unitPrice * 100),
+      image: variant?.image || product.image,
       weightGrams: product.shipping_weight_grams,
       lengthCm: Number(product.shipping_length_cm),
       widthCm: Number(product.shipping_width_cm),
@@ -471,6 +526,12 @@ app.post('/api/account/register', loginLimiter, async (req, res) => {
         phone: user.phone,
       },
     })
+
+    void sendWelcomeEmail({ to: user.email, firstName: user.first_name }, JWT_SECRET).catch(
+      (mailError) => {
+        console.error('[mail] Welcome email failed:', mailError.message || mailError)
+      },
+    )
   } catch (error) {
     if (error.code === '23505') {
       return res.status(409).json({ error: 'An account with this email already exists.' })
@@ -646,13 +707,116 @@ app.post('/api/auth/logout', (_req, res) => {
 
 app.get('/api/products', async (_req, res) => {
   const { rows } = await pool.query(
-    `SELECT slug, name, price, mrp, bg, image, tags, category, category_label,
-            description, colors, details, shipping, shipping_weight_grams,
-            shipping_length_cm, shipping_width_cm, shipping_height_cm
+    `SELECT slug, name, price, mrp, bg, image, gallery, tags, category, category_label,
+            categories, description, colors, variants, details, shipping, shipping_weight_grams,
+            shipping_length_cm, shipping_width_cm, shipping_height_cm,
+            seo_title, seo_description, seo_keywords, canonical_url,
+            og_title, og_description, og_image
        FROM products
       ORDER BY created_at DESC, name ASC`,
   )
   res.json(rows.map(toProduct))
+})
+
+app.get('/api/categories', async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT * FROM categories WHERE active = TRUE ORDER BY sort_order ASC, name ASC`,
+  )
+  res.json(rows.map(toCategory))
+})
+
+app.get('/api/tags', async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT * FROM tags WHERE active = TRUE ORDER BY sort_order ASC, name ASC`,
+  )
+  res.json(rows.map(toTag))
+})
+
+app.get('/api/pages', async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT slug, title, eyebrow, summary, updated_at
+       FROM cms_pages
+      WHERE published = TRUE
+      ORDER BY title ASC`,
+  )
+  res.json(
+    rows.map((row) => ({
+      slug: row.slug,
+      title: row.title,
+      eyebrow: row.eyebrow,
+      summary: row.summary,
+      updatedAt: row.updated_at,
+    })),
+  )
+})
+
+app.get('/api/pages/:slug', async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT * FROM cms_pages WHERE slug = $1 AND published = TRUE`,
+    [req.params.slug],
+  )
+  if (rows.length === 0) return res.status(404).json({ error: 'Page not found.' })
+  res.json(toCmsPage(rows[0]))
+})
+
+app.get('/api/seo', async (_req, res) => {
+  const { rows } = await pool.query('SELECT * FROM seo_settings WHERE id = 1')
+  res.json(toSeoSettings(rows[0]))
+})
+
+app.get('/api/site-settings', async (_req, res) => {
+  const { rows } = await pool.query('SELECT * FROM site_settings WHERE id = 1')
+  res.json(toSiteSettings(rows[0]))
+})
+
+app.get('/api/sitemap.xml', async (_req, res) => {
+  const origin = (process.env.CLIENT_ORIGIN || 'http://localhost:5173').replace(/\/$/, '')
+  const { rows } = await pool.query(
+    `SELECT slug, updated_at FROM products ORDER BY updated_at DESC, slug ASC`,
+  )
+  const staticPaths = [
+    '/',
+    '/shop',
+    '/page/shipping-delivery',
+    '/page/returns-refunds',
+    '/page/track-order',
+    '/page/contact-faqs',
+    '/page/our-story',
+    '/page/privacy-policy',
+    '/page/terms-conditions',
+    '/page/the-rare-universe',
+  ]
+  const urls = [
+    ...staticPaths.map(
+      (path) => `
+  <url>
+    <loc>${origin}${path}</loc>
+    <changefreq>${path === '/' ? 'daily' : 'weekly'}</changefreq>
+    <priority>${path === '/' ? '1.0' : '0.7'}</priority>
+  </url>`,
+    ),
+    ...rows.map(
+      (row) => `
+  <url>
+    <loc>${origin}/product/${encodeURIComponent(row.slug)}</loc>
+    <lastmod>${new Date(row.updated_at).toISOString()}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>`,
+    ),
+  ]
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}
+</urlset>`
+  res.type('application/xml').send(xml)
+})
+
+app.get('/robots.txt', (_req, res) => {
+  const origin = (process.env.CLIENT_ORIGIN || 'http://localhost:5173').replace(/\/$/, '')
+  const apiOrigin = `http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`
+  res.type('text/plain').send(
+    `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /account\nDisallow: /checkout\n\nSitemap: ${apiOrigin}/api/sitemap.xml\nSitemap: ${origin}/sitemap.xml\n`,
+  )
 })
 
 app.get('/api/content/home', async (_req, res) => {
@@ -1160,6 +1324,99 @@ app.put(
   },
 )
 
+app.get(
+  '/api/admin/settings/email',
+  requireStaff,
+  requirePermission('email:manage'),
+  async (_req, res) => {
+    const { settings, passwordConfigured } = await loadEmailSettings(JWT_SECRET)
+    res.json({
+      ...settings,
+      smtpPasswordConfigured: passwordConfigured,
+      placeholders: ['{{firstName}}', '{{email}}', '{{storeUrl}}'],
+    })
+  },
+)
+
+app.put(
+  '/api/admin/settings/email',
+  requireStaff,
+  requirePermission('email:manage'),
+  async (req, res) => {
+    const { passwordConfigured } = await loadEmailSettings(JWT_SECRET)
+    const error = validateEmailSettings(req.body, {
+      requirePassword: true,
+      hasStoredPassword: passwordConfigured,
+    })
+    if (error) return res.status(400).json({ error })
+
+    const password =
+      typeof req.body.smtpPassword === 'string' ? req.body.smtpPassword.trim() : ''
+    const { rows: currentRows } = await pool.query(
+      'SELECT smtp_pass_encrypted FROM email_settings WHERE id = 1',
+    )
+    const nextPasswordEncrypted = password
+      ? encryptSecret(password, JWT_SECRET)
+      : currentRows[0]?.smtp_pass_encrypted || null
+
+    await pool.query(
+      `UPDATE email_settings
+          SET enabled = $1,
+              from_email = $2,
+              from_name = $3,
+              smtp_host = $4,
+              smtp_port = $5,
+              smtp_secure = $6,
+              smtp_user = $7,
+              smtp_pass_encrypted = $8,
+              welcome_subject = COALESCE(NULLIF($9, ''), welcome_subject),
+              welcome_text = COALESCE(NULLIF($10, ''), welcome_text),
+              welcome_html = COALESCE(NULLIF($11, ''), welcome_html),
+              updated_at = NOW()
+        WHERE id = 1`,
+      [
+        req.body.enabled,
+        req.body.fromEmail.trim(),
+        req.body.fromName.trim() || 'My Rare Store',
+        req.body.smtpHost.trim(),
+        req.body.smtpPort,
+        req.body.smtpSecure,
+        req.body.smtpUser.trim(),
+        nextPasswordEncrypted,
+        typeof req.body.welcomeSubject === 'string' ? req.body.welcomeSubject.trim() : '',
+        typeof req.body.welcomeText === 'string' ? req.body.welcomeText.trim() : '',
+        typeof req.body.welcomeHtml === 'string' ? req.body.welcomeHtml.trim() : '',
+      ],
+    )
+
+    const { settings, passwordConfigured: configured } = await loadEmailSettings(JWT_SECRET)
+    res.json({
+      ...settings,
+      smtpPasswordConfigured: configured,
+      placeholders: ['{{firstName}}', '{{email}}', '{{storeUrl}}'],
+    })
+  },
+)
+
+app.post(
+  '/api/admin/settings/email/test',
+  requireStaff,
+  requirePermission('email:manage'),
+  async (req, res) => {
+    const to = typeof req.body?.to === 'string' ? req.body.to.trim().toLowerCase() : ''
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      return res.status(400).json({ error: 'Enter a valid test recipient email.' })
+    }
+    try {
+      await sendTestEmail({ to }, JWT_SECRET)
+      res.json({ ok: true })
+    } catch (error) {
+      const status = error.status || 500
+      res.status(status).json({ error: error.message || 'Could not send test email.' })
+    }
+  },
+)
+
 app.get('/api/admin/stats', requireStaff, requirePermission('dashboard:view'), async (_req, res) => {
   const [orders, customers, products, coupons] = await Promise.all([
     pool.query(`
@@ -1344,25 +1601,48 @@ app.patch('/api/admin/orders/:id/status', requireStaff, requirePermission('order
   res.json(rows[0])
 })
 
+const PRODUCT_RETURNING = `slug, name, price, mrp, bg, image, gallery, tags, category, category_label,
+               categories, description, colors, variants, details, shipping, shipping_weight_grams,
+               shipping_length_cm, shipping_width_cm, shipping_height_cm,
+               seo_title, seo_description, seo_keywords, canonical_url,
+               og_title, og_description, og_image`
+
 function productValues(product) {
+  const categories = (product.categories || [])
+    .map((item) => String(item).trim())
+    .filter(Boolean)
+  const category =
+    (typeof product.category === 'string' && product.category.trim()) || categories[0] || ''
+  const categoryLabel =
+    (typeof product.categoryLabel === 'string' && product.categoryLabel.trim()) || category
   return [
     product.slug,
     product.name.trim(),
     product.price,
     product.mrp,
-    product.bg.trim(),
+    (typeof product.bg === 'string' && product.bg.trim()) || 'c-cream',
     product.image.trim(),
+    (product.gallery || []).map((item) => String(item).trim()).filter(Boolean),
     product.tags.map((tag) => tag.trim()).filter(Boolean),
-    product.category.trim(),
-    product.categoryLabel.trim(),
+    category,
+    categoryLabel,
+    categories,
     product.description.trim(),
     JSON.stringify(product.colors),
+    JSON.stringify(product.variants || []),
     product.details.map((item) => item.trim()).filter(Boolean),
     product.shipping.map((item) => item.trim()).filter(Boolean),
     product.shippingWeightGrams ?? 500,
     product.shippingLengthCm ?? 20,
     product.shippingWidthCm ?? 15,
     product.shippingHeightCm ?? 10,
+    (product.seoTitle || '').trim(),
+    (product.seoDescription || '').trim(),
+    (product.seoKeywords || '').trim(),
+    (product.canonicalUrl || '').trim(),
+    (product.ogTitle || '').trim(),
+    (product.ogDescription || '').trim(),
+    (product.ogImage || '').trim(),
   ]
 }
 
@@ -1370,13 +1650,14 @@ async function insertProduct(client, product) {
   const values = productValues(product)
   const { rows } = await client.query(
     `INSERT INTO products
-       (slug, name, price, mrp, bg, image, tags, category, category_label,
-        description, colors, details, shipping, shipping_weight_grams,
-        shipping_length_cm, shipping_width_cm, shipping_height_cm)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, $17)
-     RETURNING slug, name, price, mrp, bg, image, tags, category, category_label,
-               description, colors, details, shipping, shipping_weight_grams,
-               shipping_length_cm, shipping_width_cm, shipping_height_cm`,
+       (slug, name, price, mrp, bg, image, gallery, tags, category, category_label,
+        categories, description, colors, variants, details, shipping, shipping_weight_grams,
+        shipping_length_cm, shipping_width_cm, shipping_height_cm,
+        seo_title, seo_description, seo_keywords, canonical_url,
+        og_title, og_description, og_image)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15, $16,
+             $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+     RETURNING ${PRODUCT_RETURNING}`,
     values,
   )
   return toProduct(rows[0])
@@ -1563,14 +1844,14 @@ app.put('/api/admin/products/:slug', requireStaff, requirePermission('products:m
     const { rows } = await pool.query(
       `UPDATE products
           SET slug = $1, name = $2, price = $3, mrp = $4, bg = $5, image = $6,
-              tags = $7, category = $8, category_label = $9, description = $10,
-              colors = $11::jsonb, details = $12, shipping = $13,
-              shipping_weight_grams = $14, shipping_length_cm = $15,
-              shipping_width_cm = $16, shipping_height_cm = $17, updated_at = NOW()
-        WHERE slug = $18
-        RETURNING slug, name, price, mrp, bg, image, tags, category, category_label,
-                  description, colors, details, shipping, shipping_weight_grams,
-                  shipping_length_cm, shipping_width_cm, shipping_height_cm`,
+              gallery = $7, tags = $8, category = $9, category_label = $10, categories = $11,
+              description = $12, colors = $13::jsonb, variants = $14::jsonb, details = $15,
+              shipping = $16, shipping_weight_grams = $17, shipping_length_cm = $18,
+              shipping_width_cm = $19, shipping_height_cm = $20,
+              seo_title = $21, seo_description = $22, seo_keywords = $23, canonical_url = $24,
+              og_title = $25, og_description = $26, og_image = $27, updated_at = NOW()
+        WHERE slug = $28
+        RETURNING ${PRODUCT_RETURNING}`,
       [...values, req.params.slug],
     )
     if (rows.length === 0) return res.status(404).json({ error: 'Product not found.' })
@@ -1590,6 +1871,475 @@ app.delete('/api/admin/products/:slug', requireStaff, requirePermission('product
   if (rowCount === 0) return res.status(404).json({ error: 'Product not found.' })
   res.status(204).end()
 })
+
+app.get(
+  '/api/admin/settings/seo',
+  requireStaff,
+  requirePermission('seo:manage'),
+  async (_req, res) => {
+    const { rows } = await pool.query('SELECT * FROM seo_settings WHERE id = 1')
+    res.json(toSeoSettings(rows[0]))
+  },
+)
+
+app.put(
+  '/api/admin/settings/seo',
+  requireStaff,
+  requirePermission('seo:manage'),
+  async (req, res) => {
+    const error = validateSeoSettings(req.body)
+    if (error) return res.status(400).json({ error })
+    await pool.query(
+      `UPDATE seo_settings
+          SET site_title = $1,
+              meta_description = $2,
+              meta_keywords = $3,
+              og_image = $4,
+              twitter_handle = $5,
+              organization_name = $6,
+              organization_url = $7,
+              updated_at = NOW()
+        WHERE id = 1`,
+      [
+        req.body.siteTitle.trim(),
+        req.body.metaDescription.trim(),
+        req.body.metaKeywords.trim(),
+        req.body.ogImage.trim(),
+        req.body.twitterHandle.trim(),
+        req.body.organizationName.trim(),
+        req.body.organizationUrl.trim(),
+      ],
+    )
+    const { rows } = await pool.query('SELECT * FROM seo_settings WHERE id = 1')
+    res.json(toSeoSettings(rows[0]))
+  },
+)
+
+app.get(
+  '/api/admin/settings/site',
+  requireStaff,
+  requirePermission('site:manage'),
+  async (_req, res) => {
+    const { rows } = await pool.query('SELECT * FROM site_settings WHERE id = 1')
+    res.json(toSiteSettings(rows[0]))
+  },
+)
+
+app.put(
+  '/api/admin/settings/site',
+  requireStaff,
+  requirePermission('site:manage'),
+  async (req, res) => {
+    const error = validateSiteSettings(req.body)
+    if (error) return res.status(400).json({ error })
+    const settings = sanitizeSiteSettings(req.body)
+    await pool.query(
+      `UPDATE site_settings
+          SET settings = $1::jsonb,
+              updated_at = NOW()
+        WHERE id = 1`,
+      [JSON.stringify(settings)],
+    )
+    const { rows } = await pool.query('SELECT * FROM site_settings WHERE id = 1')
+    res.json(toSiteSettings(rows[0]))
+  },
+)
+
+app.get(
+  '/api/admin/email-templates',
+  requireStaff,
+  requirePermission('email:manage'),
+  async (_req, res) => {
+    const { rows } = await pool.query(
+      `SELECT * FROM email_templates ORDER BY name ASC`,
+    )
+    res.json(rows.map(toEmailTemplate))
+  },
+)
+
+app.get(
+  '/api/admin/email-templates/:id',
+  requireStaff,
+  requirePermission('email:manage'),
+  async (req, res) => {
+    const { rows } = await pool.query(`SELECT * FROM email_templates WHERE id = $1`, [
+      req.params.id,
+    ])
+    if (rows.length === 0) return res.status(404).json({ error: 'Template not found.' })
+    res.json(toEmailTemplate(rows[0]))
+  },
+)
+
+app.post(
+  '/api/admin/email-templates',
+  requireStaff,
+  requirePermission('email:manage'),
+  async (req, res) => {
+    const error = validateEmailTemplate(req.body)
+    if (error) return res.status(400).json({ error })
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO email_templates
+           (key, name, event_label, subject, body_text, body_html, placeholders, enabled)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [
+          req.body.key.trim(),
+          req.body.name.trim(),
+          req.body.eventLabel.trim(),
+          req.body.subject.trim(),
+          req.body.bodyText.trim(),
+          req.body.bodyHtml.trim(),
+          req.body.placeholders || [],
+          req.body.enabled !== false,
+        ],
+      )
+      res.status(201).json(toEmailTemplate(rows[0]))
+    } catch (cause) {
+      if (cause.code === '23505') {
+        return res.status(409).json({ error: 'A template with this key already exists.' })
+      }
+      throw cause
+    }
+  },
+)
+
+app.put(
+  '/api/admin/email-templates/:id',
+  requireStaff,
+  requirePermission('email:manage'),
+  async (req, res) => {
+    const error = validateEmailTemplate(req.body, { partial: true })
+    if (error) return res.status(400).json({ error })
+    const { rows } = await pool.query(
+      `UPDATE email_templates
+          SET name = $1,
+              event_label = $2,
+              subject = $3,
+              body_text = $4,
+              body_html = $5,
+              placeholders = $6,
+              enabled = $7,
+              updated_at = NOW()
+        WHERE id = $8
+        RETURNING *`,
+      [
+        req.body.name.trim(),
+        req.body.eventLabel.trim(),
+        req.body.subject.trim(),
+        req.body.bodyText.trim(),
+        req.body.bodyHtml.trim(),
+        req.body.placeholders || [],
+        req.body.enabled !== false,
+        req.params.id,
+      ],
+    )
+    if (rows.length === 0) return res.status(404).json({ error: 'Template not found.' })
+
+    if (rows[0].key === 'welcome') {
+      await pool.query(
+        `UPDATE email_settings
+            SET welcome_subject = $1, welcome_text = $2, welcome_html = $3, updated_at = NOW()
+          WHERE id = 1`,
+        [rows[0].subject, rows[0].body_text, rows[0].body_html],
+      )
+    }
+
+    res.json(toEmailTemplate(rows[0]))
+  },
+)
+
+app.delete(
+  '/api/admin/email-templates/:id',
+  requireStaff,
+  requirePermission('email:manage'),
+  async (req, res) => {
+    const { rows } = await pool.query(`SELECT key FROM email_templates WHERE id = $1`, [
+      req.params.id,
+    ])
+    if (rows.length === 0) return res.status(404).json({ error: 'Template not found.' })
+    if (rows[0].key === 'welcome') {
+      return res.status(400).json({ error: 'The welcome template cannot be deleted.' })
+    }
+    await pool.query(`DELETE FROM email_templates WHERE id = $1`, [req.params.id])
+    res.status(204).end()
+  },
+)
+
+app.get(
+  '/api/admin/categories',
+  requireStaff,
+  requirePermission('taxonomy:manage'),
+  async (_req, res) => {
+    const { rows } = await pool.query(
+      `SELECT * FROM categories ORDER BY sort_order ASC, name ASC`,
+    )
+    res.json(rows.map(toCategory))
+  },
+)
+
+app.post(
+  '/api/admin/categories',
+  requireStaff,
+  requirePermission('taxonomy:manage'),
+  async (req, res) => {
+    const error = validateCategory(req.body)
+    if (error) return res.status(400).json({ error })
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO categories (slug, name, label, description, image, sort_order, active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING *`,
+        [
+          req.body.slug.trim(),
+          req.body.name.trim(),
+          (req.body.label || req.body.name).trim(),
+          (req.body.description || '').trim(),
+          (req.body.image || '').trim(),
+          req.body.sortOrder ?? 0,
+          req.body.active !== false,
+        ],
+      )
+      res.status(201).json(toCategory(rows[0]))
+    } catch (cause) {
+      if (cause.code === '23505') {
+        return res.status(409).json({ error: 'A category with this slug already exists.' })
+      }
+      throw cause
+    }
+  },
+)
+
+app.put(
+  '/api/admin/categories/:id',
+  requireStaff,
+  requirePermission('taxonomy:manage'),
+  async (req, res) => {
+    const error = validateCategory(req.body)
+    if (error) return res.status(400).json({ error })
+    try {
+      const { rows } = await pool.query(
+        `UPDATE categories
+            SET slug = $1, name = $2, label = $3, description = $4, image = $5,
+                sort_order = $6, active = $7, updated_at = NOW()
+          WHERE id = $8
+          RETURNING *`,
+        [
+          req.body.slug.trim(),
+          req.body.name.trim(),
+          (req.body.label || req.body.name).trim(),
+          (req.body.description || '').trim(),
+          (req.body.image || '').trim(),
+          req.body.sortOrder ?? 0,
+          req.body.active !== false,
+          req.params.id,
+        ],
+      )
+      if (rows.length === 0) return res.status(404).json({ error: 'Category not found.' })
+      res.json(toCategory(rows[0]))
+    } catch (cause) {
+      if (cause.code === '23505') {
+        return res.status(409).json({ error: 'A category with this slug already exists.' })
+      }
+      throw cause
+    }
+  },
+)
+
+app.delete(
+  '/api/admin/categories/:id',
+  requireStaff,
+  requirePermission('taxonomy:manage'),
+  async (req, res) => {
+    const { rowCount } = await pool.query(`DELETE FROM categories WHERE id = $1`, [
+      req.params.id,
+    ])
+    if (rowCount === 0) return res.status(404).json({ error: 'Category not found.' })
+    res.status(204).end()
+  },
+)
+
+app.get(
+  '/api/admin/tags',
+  requireStaff,
+  requirePermission('taxonomy:manage'),
+  async (_req, res) => {
+    const { rows } = await pool.query(`SELECT * FROM tags ORDER BY sort_order ASC, name ASC`)
+    res.json(rows.map(toTag))
+  },
+)
+
+app.post(
+  '/api/admin/tags',
+  requireStaff,
+  requirePermission('taxonomy:manage'),
+  async (req, res) => {
+    const error = validateTag(req.body)
+    if (error) return res.status(400).json({ error })
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO tags (slug, name, sort_order, active)
+         VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+        [
+          req.body.slug.trim(),
+          req.body.name.trim(),
+          req.body.sortOrder ?? 0,
+          req.body.active !== false,
+        ],
+      )
+      res.status(201).json(toTag(rows[0]))
+    } catch (cause) {
+      if (cause.code === '23505') {
+        return res.status(409).json({ error: 'A tag with this slug already exists.' })
+      }
+      throw cause
+    }
+  },
+)
+
+app.put(
+  '/api/admin/tags/:id',
+  requireStaff,
+  requirePermission('taxonomy:manage'),
+  async (req, res) => {
+    const error = validateTag(req.body)
+    if (error) return res.status(400).json({ error })
+    try {
+      const { rows } = await pool.query(
+        `UPDATE tags
+            SET slug = $1, name = $2, sort_order = $3, active = $4, updated_at = NOW()
+          WHERE id = $5
+          RETURNING *`,
+        [
+          req.body.slug.trim(),
+          req.body.name.trim(),
+          req.body.sortOrder ?? 0,
+          req.body.active !== false,
+          req.params.id,
+        ],
+      )
+      if (rows.length === 0) return res.status(404).json({ error: 'Tag not found.' })
+      res.json(toTag(rows[0]))
+    } catch (cause) {
+      if (cause.code === '23505') {
+        return res.status(409).json({ error: 'A tag with this slug already exists.' })
+      }
+      throw cause
+    }
+  },
+)
+
+app.delete(
+  '/api/admin/tags/:id',
+  requireStaff,
+  requirePermission('taxonomy:manage'),
+  async (req, res) => {
+    const { rowCount } = await pool.query(`DELETE FROM tags WHERE id = $1`, [req.params.id])
+    if (rowCount === 0) return res.status(404).json({ error: 'Tag not found.' })
+    res.status(204).end()
+  },
+)
+
+app.get(
+  '/api/admin/pages',
+  requireStaff,
+  requirePermission('pages:manage'),
+  async (_req, res) => {
+    const { rows } = await pool.query(`SELECT * FROM cms_pages ORDER BY title ASC`)
+    res.json(rows.map(toCmsPage))
+  },
+)
+
+app.post(
+  '/api/admin/pages',
+  requireStaff,
+  requirePermission('pages:manage'),
+  async (req, res) => {
+    const error = validateCmsPage(req.body)
+    if (error) return res.status(400).json({ error })
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO cms_pages
+           (slug, title, eyebrow, summary, content_html, sections, image, published,
+            seo_title, seo_description, seo_keywords)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11)
+         RETURNING *`,
+        [
+          req.body.slug.trim(),
+          req.body.title.trim(),
+          (req.body.eyebrow || '').trim(),
+          (req.body.summary || '').trim(),
+          (req.body.contentHtml || '').trim(),
+          JSON.stringify(req.body.sections || []),
+          (req.body.image || '').trim(),
+          req.body.published !== false,
+          (req.body.seoTitle || '').trim(),
+          (req.body.seoDescription || '').trim(),
+          (req.body.seoKeywords || '').trim(),
+        ],
+      )
+      res.status(201).json(toCmsPage(rows[0]))
+    } catch (cause) {
+      if (cause.code === '23505') {
+        return res.status(409).json({ error: 'A page with this slug already exists.' })
+      }
+      throw cause
+    }
+  },
+)
+
+app.put(
+  '/api/admin/pages/:id',
+  requireStaff,
+  requirePermission('pages:manage'),
+  async (req, res) => {
+    const error = validateCmsPage(req.body)
+    if (error) return res.status(400).json({ error })
+    try {
+      const { rows } = await pool.query(
+        `UPDATE cms_pages
+            SET slug = $1, title = $2, eyebrow = $3, summary = $4, content_html = $5,
+                sections = $6::jsonb, image = $7, published = $8,
+                seo_title = $9, seo_description = $10, seo_keywords = $11, updated_at = NOW()
+          WHERE id = $12
+          RETURNING *`,
+        [
+          req.body.slug.trim(),
+          req.body.title.trim(),
+          (req.body.eyebrow || '').trim(),
+          (req.body.summary || '').trim(),
+          (req.body.contentHtml || '').trim(),
+          JSON.stringify(req.body.sections || []),
+          (req.body.image || '').trim(),
+          req.body.published !== false,
+          (req.body.seoTitle || '').trim(),
+          (req.body.seoDescription || '').trim(),
+          (req.body.seoKeywords || '').trim(),
+          req.params.id,
+        ],
+      )
+      if (rows.length === 0) return res.status(404).json({ error: 'Page not found.' })
+      res.json(toCmsPage(rows[0]))
+    } catch (cause) {
+      if (cause.code === '23505') {
+        return res.status(409).json({ error: 'A page with this slug already exists.' })
+      }
+      throw cause
+    }
+  },
+)
+
+app.delete(
+  '/api/admin/pages/:id',
+  requireStaff,
+  requirePermission('pages:manage'),
+  async (req, res) => {
+    const { rowCount } = await pool.query(`DELETE FROM cms_pages WHERE id = $1`, [req.params.id])
+    if (rowCount === 0) return res.status(404).json({ error: 'Page not found.' })
+    res.status(204).end()
+  },
+)
 
 app.use((error, _req, res, _next) => {
   console.error('API request failed:', error)

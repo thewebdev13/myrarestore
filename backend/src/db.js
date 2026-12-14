@@ -63,7 +63,36 @@ async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS shipping_weight_grams INTEGER NOT NULL DEFAULT 500,
       ADD COLUMN IF NOT EXISTS shipping_length_cm NUMERIC(8, 2) NOT NULL DEFAULT 20,
       ADD COLUMN IF NOT EXISTS shipping_width_cm NUMERIC(8, 2) NOT NULL DEFAULT 15,
-      ADD COLUMN IF NOT EXISTS shipping_height_cm NUMERIC(8, 2) NOT NULL DEFAULT 10
+      ADD COLUMN IF NOT EXISTS shipping_height_cm NUMERIC(8, 2) NOT NULL DEFAULT 10,
+      ADD COLUMN IF NOT EXISTS gallery TEXT[] NOT NULL DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS variants JSONB NOT NULL DEFAULT '[]',
+      ADD COLUMN IF NOT EXISTS seo_title TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS seo_description TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS seo_keywords TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS canonical_url TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS og_title TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS og_description TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS og_image TEXT NOT NULL DEFAULT ''
+  `)
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seo_settings (
+      id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      site_title TEXT NOT NULL DEFAULT 'My Rare Store | Ordinary Ends Here',
+      meta_description TEXT NOT NULL DEFAULT 'A curated collection of rare, fun and unique finds you will not get everywhere.',
+      meta_keywords TEXT NOT NULL DEFAULT 'rare finds, unique gifts, my rare store',
+      og_image TEXT NOT NULL DEFAULT '/logo.jpg',
+      twitter_handle TEXT NOT NULL DEFAULT '',
+      organization_name TEXT NOT NULL DEFAULT 'My Rare Store',
+      organization_url TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `)
+
+  await pool.query(`
+    INSERT INTO seo_settings (id)
+    VALUES (1)
+    ON CONFLICT (id) DO NOTHING
   `)
 
   await pool.query(`
@@ -213,6 +242,239 @@ async function initializeDatabase() {
     VALUES (1)
     ON CONFLICT (id) DO NOTHING
   `)
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS email_settings (
+      id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      from_email TEXT NOT NULL DEFAULT '',
+      from_name TEXT NOT NULL DEFAULT 'My Rare Store',
+      smtp_host TEXT NOT NULL DEFAULT '',
+      smtp_port INTEGER NOT NULL DEFAULT 587 CHECK (smtp_port BETWEEN 1 AND 65535),
+      smtp_secure BOOLEAN NOT NULL DEFAULT FALSE,
+      smtp_user TEXT NOT NULL DEFAULT '',
+      smtp_pass_encrypted TEXT,
+      welcome_subject TEXT NOT NULL DEFAULT 'Welcome to My Rare Store, {{firstName}}',
+      welcome_text TEXT NOT NULL DEFAULT '',
+      welcome_html TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `)
+
+  await pool.query(`
+    INSERT INTO email_settings (id)
+    VALUES (1)
+    ON CONFLICT (id) DO NOTHING
+  `)
+
+  const { DEFAULT_WELCOME_HTML, DEFAULT_WELCOME_TEXT } = require('./email-settings')
+  await pool.query(
+    `UPDATE email_settings
+        SET welcome_text = CASE WHEN welcome_text = '' THEN $1 ELSE welcome_text END,
+            welcome_html = CASE WHEN welcome_html = '' THEN $2 ELSE welcome_html END
+      WHERE id = 1`,
+    [DEFAULT_WELCOME_TEXT, DEFAULT_WELCOME_HTML],
+  )
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS email_templates (
+      id BIGSERIAL PRIMARY KEY,
+      key TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      event_label TEXT NOT NULL DEFAULT '',
+      subject TEXT NOT NULL,
+      body_text TEXT NOT NULL,
+      body_html TEXT NOT NULL,
+      placeholders TEXT[] NOT NULL DEFAULT '{}',
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `)
+
+  const {
+    DEFAULT_CMS_PAGES,
+    DEFAULT_EMAIL_TEMPLATES,
+  } = require('./cms')
+  for (const template of DEFAULT_EMAIL_TEMPLATES) {
+    await pool.query(
+      `INSERT INTO email_templates
+         (key, name, event_label, subject, body_text, body_html, placeholders, enabled)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+       ON CONFLICT (key) DO NOTHING`,
+      [
+        template.key,
+        template.name,
+        template.eventLabel,
+        template.subject,
+        template.bodyText,
+        template.bodyHtml,
+        template.placeholders,
+      ],
+    )
+  }
+
+  // Prefer DB welcome template when seeding from legacy columns
+  const { rows: welcomeRows } = await pool.query(
+    `SELECT welcome_subject, welcome_text, welcome_html FROM email_settings WHERE id = 1`,
+  )
+  if (welcomeRows[0]?.welcome_text) {
+    await pool.query(
+      `UPDATE email_templates
+          SET subject = COALESCE(NULLIF($1, ''), subject),
+              body_text = COALESCE(NULLIF($2, ''), body_text),
+              body_html = COALESCE(NULLIF($3, ''), body_html),
+              updated_at = NOW()
+        WHERE key = 'welcome'
+          AND body_text = $4`,
+      [
+        welcomeRows[0].welcome_subject,
+        welcomeRows[0].welcome_text,
+        welcomeRows[0].welcome_html,
+        DEFAULT_WELCOME_TEXT,
+      ],
+    )
+  }
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS categories (
+      id BIGSERIAL PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      image TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `)
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tags (
+      id BIGSERIAL PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `)
+
+  await pool.query(`
+    ALTER TABLE products
+      ADD COLUMN IF NOT EXISTS categories TEXT[] NOT NULL DEFAULT '{}'
+  `)
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cms_pages (
+      id BIGSERIAL PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      eyebrow TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL DEFAULT '',
+      content_html TEXT NOT NULL DEFAULT '',
+      sections JSONB NOT NULL DEFAULT '[]',
+      image TEXT NOT NULL DEFAULT '',
+      published BOOLEAN NOT NULL DEFAULT TRUE,
+      seo_title TEXT NOT NULL DEFAULT '',
+      seo_description TEXT NOT NULL DEFAULT '',
+      seo_keywords TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `)
+
+  for (const page of DEFAULT_CMS_PAGES) {
+    await pool.query(
+      `INSERT INTO cms_pages
+         (slug, title, eyebrow, summary, content_html, sections, published)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, TRUE)
+       ON CONFLICT (slug) DO NOTHING`,
+      [
+        page.slug,
+        page.title,
+        page.eyebrow,
+        page.summary,
+        page.contentHtml,
+        JSON.stringify(page.sections),
+      ],
+    )
+  }
+
+  // Seed categories/tags from existing products when empty
+  const { rows: categoryCount } = await pool.query('SELECT COUNT(*)::int AS count FROM categories')
+  if (categoryCount[0].count === 0) {
+    const { rows: productCategories } = await pool.query(
+      `SELECT DISTINCT category, category_label FROM products WHERE category <> ''`,
+    )
+    let order = 0
+    for (const row of productCategories) {
+      const slug = String(row.category)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+      if (!slug) continue
+      await pool.query(
+        `INSERT INTO categories (slug, name, label, sort_order, active)
+         VALUES ($1, $2, $3, $4, TRUE)
+         ON CONFLICT (slug) DO NOTHING`,
+        [slug, row.category, row.category_label || row.category, order++],
+      )
+    }
+  }
+
+  const { rows: tagCount } = await pool.query('SELECT COUNT(*)::int AS count FROM tags')
+  if (tagCount[0].count === 0) {
+    const { rows: productTags } = await pool.query(
+      `SELECT DISTINCT UNNEST(tags) AS tag FROM products`,
+    )
+    let order = 0
+    for (const row of productTags) {
+      const name = String(row.tag || '').trim()
+      if (!name) continue
+      const slug = name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+      if (!slug) continue
+      await pool.query(
+        `INSERT INTO tags (slug, name, sort_order, active)
+         VALUES ($1, $2, $3, TRUE)
+         ON CONFLICT (slug) DO NOTHING`,
+        [slug, name, order++],
+      )
+    }
+  }
+
+  // Ensure homepage content includes heroSlides
+  const { rows: homeRows } = await pool.query('SELECT content FROM site_content WHERE id = 1')
+  if (homeRows[0]?.content && !Array.isArray(homeRows[0].content.heroSlides)) {
+    await pool.query(
+      `UPDATE site_content
+          SET content = content || jsonb_build_object('heroSlides', $1::jsonb),
+              updated_at = NOW()
+        WHERE id = 1`,
+      [JSON.stringify(DEFAULT_HOME_CONTENT.heroSlides)],
+    )
+  }
+
+  const { defaultSiteSettings } = require('./site-settings')
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS site_settings (
+      id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      settings JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `)
+  await pool.query(
+    `INSERT INTO site_settings (id, settings)
+     VALUES (1, $1::jsonb)
+     ON CONFLICT (id) DO NOTHING`,
+    [JSON.stringify(defaultSiteSettings())],
+  )
 }
 
 function toProduct(row) {
@@ -223,17 +485,27 @@ function toProduct(row) {
     mrp: Number(row.mrp),
     bg: row.bg,
     image: row.image,
+    gallery: Array.isArray(row.gallery) ? row.gallery : [],
     tags: row.tags,
     category: row.category,
     categoryLabel: row.category_label,
+    categories: Array.isArray(row.categories) ? row.categories : [],
     description: row.description,
     colors: row.colors,
+    variants: Array.isArray(row.variants) ? row.variants : [],
     details: row.details,
     shipping: row.shipping,
     shippingWeightGrams: row.shipping_weight_grams,
     shippingLengthCm: Number(row.shipping_length_cm),
     shippingWidthCm: Number(row.shipping_width_cm),
     shippingHeightCm: Number(row.shipping_height_cm),
+    seoTitle: row.seo_title || '',
+    seoDescription: row.seo_description || '',
+    seoKeywords: row.seo_keywords || '',
+    canonicalUrl: row.canonical_url || '',
+    ogTitle: row.og_title || '',
+    ogDescription: row.og_description || '',
+    ogImage: row.og_image || '',
   }
 }
 

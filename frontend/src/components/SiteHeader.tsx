@@ -1,16 +1,27 @@
 import { type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { navLinks } from '../data/home'
+import { apiResourceUrl } from '../api'
 import { useCart } from '../context/CartContext'
 import { useAccount } from '../context/AccountContext'
+import { useSiteSettings } from '../context/SiteSettingsContext'
 import { useWishlist } from '../context/WishlistContext'
-import { CartIcon, HeartIcon } from './Icons'
+import { CartIcon, HeartIcon, UserIcon } from './Icons'
+
+const SOCIAL_LABELS: Record<string, string> = {
+  instagram: 'IG',
+  facebook: 'FB',
+  pinterest: 'PI',
+  youtube: 'YT',
+  twitter: 'X',
+  linkedin: 'IN',
+}
 
 export default function SiteHeader() {
   const navigate = useNavigate()
   const { cartCount, showToast, openCart } = useCart()
   const { wishlistCount, openWishlist, closeWishlist } = useWishlist()
   const { customer, loading } = useAccount()
+  const { settings } = useSiteSettings()
 
   const onSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -20,25 +31,26 @@ export default function SiteHeader() {
     navigate(q ? `/shop?q=${encodeURIComponent(q)}` : '/shop')
   }
 
+  const navLinks = settings.headerNav.filter((link) => link.active !== false)
+  const socialEntries = Object.entries(settings.social).filter(([, url]) => Boolean(url?.trim()))
+
   return (
     <>
-      <div className="announce">
-        <span>Not your average store</span>
-        <span>Curious things live here</span>
-      </div>
+      {(settings.announceLeft || settings.announceRight) && (
+        <div className="announce">
+          {settings.announceLeft ? <span>{settings.announceLeft}</span> : <span />}
+          {settings.announceRight ? <span>{settings.announceRight}</span> : null}
+        </div>
+      )}
 
       <header className="top">
         <div className="wrap top-inner">
-          <Link to="/" className="logo" aria-label="My Rare Store home">
-            {/* <span className="line">MY</span>
-            <span className="line">
-              RARE<small>STORE</small>
-            </span> */}
-            <img src="/logo.jpg" alt="My Rare Store" />
+          <Link to="/" className="logo" aria-label={`${settings.siteName} home`}>
+            <img src={apiResourceUrl(settings.logoUrl)} alt={settings.siteName} />
           </Link>
           <nav className="main">
             {navLinks.map((link) => (
-              <Link key={link.label} to={link.href}>
+              <Link key={`${link.label}-${link.href}`} to={link.href}>
                 {link.label}
               </Link>
             ))}
@@ -47,7 +59,7 @@ export default function SiteHeader() {
             <input
               type="search"
               name="q"
-              placeholder="Find something rare"
+              placeholder={settings.searchPlaceholder || 'Find something rare'}
               aria-label="Search products"
             />
             <button type="submit" aria-label="Search">
@@ -57,42 +69,54 @@ export default function SiteHeader() {
               </svg>
             </button>
           </form>
-          <button
-            className="btn-surprise"
-            type="button"
-            onClick={() => showToast('Surprise! A mystery item is on its way')}
-          >
-            + Surprise Me
-          </button>
-          {!loading && (
-            customer ? (
-              <Link to="/account" className="account-menu-button">
-                <span>{customer.firstName.slice(0, 1).toUpperCase()}</span>
-                My Account
-              </Link>
-            ) : (
-              <div className="account-guest-actions">
-                <Link to="/login">Login</Link>
-                <Link to="/register">Register</Link>
-              </div>
-            )
-          )}
-          <button className="icon-btn" type="button" aria-label="Wishlist" onClick={openWishlist}>
-            <HeartIcon />
-            {wishlistCount > 0 ? <span className="badge">{wishlistCount}</span> : null}
-          </button>
-          <button
-            className="icon-btn"
-            type="button"
-            aria-label="Cart"
-            onClick={() => {
-              closeWishlist()
-              openCart()
-            }}
-          >
-            <CartIcon />
-            <span className="badge">{cartCount}</span>
-          </button>
+          {settings.showSurpriseCta ? (
+            <button
+              className="btn-surprise"
+              type="button"
+              onClick={() => showToast('Surprise! A mystery item is on its way')}
+            >
+              {settings.surpriseCtaLabel || '+ Surprise Me'}
+            </button>
+          ) : null}
+
+          {settings.showSocialInHeader && socialEntries.length > 0 ? (
+            <div className="header-social" aria-label="Social media">
+              {socialEntries.map(([key, url]) => (
+                <a key={key} href={url} target="_blank" rel="noreferrer" aria-label={key}>
+                  {SOCIAL_LABELS[key] || key.slice(0, 2).toUpperCase()}
+                </a>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="header-actions" aria-label="Account and cart">
+            {!loading &&
+              (customer ? (
+                <Link to="/account" className="icon-btn account-icon-btn" aria-label="My Account">
+                  <span className="account-avatar">{customer.firstName.slice(0, 1).toUpperCase()}</span>
+                </Link>
+              ) : (
+                <Link to="/login" className="icon-btn" aria-label="Account">
+                  <UserIcon />
+                </Link>
+              ))}
+            <button className="icon-btn" type="button" aria-label="Wishlist" onClick={openWishlist}>
+              <HeartIcon />
+              {wishlistCount > 0 ? <span className="badge">{wishlistCount}</span> : null}
+            </button>
+            <button
+              className="icon-btn"
+              type="button"
+              aria-label="Cart"
+              onClick={() => {
+                closeWishlist()
+                openCart()
+              }}
+            >
+              <CartIcon />
+              <span className="badge">{cartCount}</span>
+            </button>
+          </div>
         </div>
       </header>
     </>

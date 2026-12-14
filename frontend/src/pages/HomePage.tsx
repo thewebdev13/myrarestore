@@ -1,29 +1,54 @@
 import { useEffect, useMemo, useState } from 'react'
-import { apiResourceUrl } from '../api'
+import { apiFetch, apiResourceUrl } from '../api'
 import { Link } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
+import SeoHead from '../components/SeoHead'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
 import { useHomeContent } from '../context/HomeContentContext'
+import { useSiteSettings } from '../context/SiteSettingsContext'
 import {
   categories,
   chips,
   features,
-  heroSlides,
   occasions,
   trustItems,
 } from '../data/home'
 import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
 
+type SiteSeo = {
+  siteTitle: string
+  metaDescription: string
+  metaKeywords: string
+  ogImage: string
+  organizationName: string
+  organizationUrl: string
+}
+
 export default function HomePage() {
   const { addToCart, showToast, toast } = useCart()
   const { products } = useProductCatalog()
   const { content } = useHomeContent()
+  const { settings: siteSettings } = useSiteSettings()
   const [activeChip, setActiveChip] = useState('All')
   const [slide, setSlide] = useState(0)
   const [paused, setPaused] = useState(false)
+  const [seo, setSeo] = useState<SiteSeo | null>(null)
+
+  useEffect(() => {
+    let active = true
+    apiFetch('/seo')
+      .then(async (response) => (response.ok ? ((await response.json()) as SiteSeo) : null))
+      .then((data) => {
+        if (active && data) setSeo(data)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
 
   const visibleProducts = useMemo(() => {
     if (activeChip === 'All') return products
@@ -31,25 +56,65 @@ export default function HomePage() {
     return products.filter((p) => p.tags.includes(activeChip))
   }, [activeChip, products])
 
-  const active = slide === 0
-    ? {
-        ...heroSlides[0],
-        ...content.hero,
-        title: content.hero.title.split(' '),
-        note: heroSlides[0].note,
-      }
-    : heroSlides[slide]
+  const heroSlides = useMemo(() => {
+    const slides = (content.heroSlides ?? []).filter((item) => item.active !== false)
+    return slides.length > 0
+      ? [...slides].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+      : []
+  }, [content.heroSlides])
+
+  const activeSlide = heroSlides[slide] ?? heroSlides[0]
+  const activeTitleLines = (activeSlide?.title || '').split(/\n+/).filter(Boolean)
+  const titleLines =
+    activeTitleLines.length > 1
+      ? activeTitleLines
+      : (activeSlide?.title || '').split(' ').reduce<string[]>((lines, word, index, words) => {
+          if (index === 0) return [word]
+          if (index === Math.ceil(words.length / 2)) return [...lines, word]
+          lines[lines.length - 1] = `${lines[lines.length - 1]} ${word}`
+          return lines
+        }, [])
 
   useEffect(() => {
-    if (paused) return
+    setSlide(0)
+  }, [heroSlides.length])
+
+  useEffect(() => {
+    if (paused || heroSlides.length < 2) return
     const id = window.setInterval(() => {
       setSlide((prev) => (prev + 1) % heroSlides.length)
     }, 5000)
     return () => window.clearInterval(id)
-  }, [paused])
+  }, [paused, heroSlides.length])
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const logoPath = apiResourceUrl(siteSettings.logoUrl || '/logo.jpg')
+  const logoAbsolute = logoPath.startsWith('http') ? logoPath : `${origin}${logoPath}`
+  const ogImage = seo?.ogImage
+    ? seo.ogImage.startsWith('http')
+      ? seo.ogImage
+      : `${origin}${apiResourceUrl(seo.ogImage)}`
+    : logoAbsolute
 
   return (
     <>
+      <SeoHead
+        title={seo?.siteTitle || `${siteSettings.siteName} | Ordinary Ends Here`}
+        description={
+          seo?.metaDescription ||
+          'A curated collection of rare, fun and unique finds you will not get everywhere.'
+        }
+        keywords={seo?.metaKeywords}
+        canonical={`${origin}/`}
+        ogImage={ogImage}
+        jsonLd={{
+          '@context': 'https://schema.org',
+          '@type': 'Organization',
+          name: seo?.organizationName || siteSettings.siteName,
+          url: seo?.organizationUrl || origin,
+          logo: logoAbsolute,
+        }}
+      />
       <SiteHeader />
 
       <section
@@ -65,34 +130,37 @@ export default function HomePage() {
             className={`hero-bg${index === slide ? ' on' : ''}`}
             style={{
               backgroundImage: `url(${apiResourceUrl(item.image)})`,
-              backgroundPosition: item.position,
+              backgroundPosition: item.position || 'center center',
             }}
             aria-hidden={index !== slide}
           />
         ))}
         <div className="wrap hero-inner">
-          <div className="hero-copy" key={active.id}>
-            <span className="pill">{active.pill}</span>
+          <div className="hero-copy" key={activeSlide?.id || 'hero'}>
+            <span className="pill">{activeSlide?.pill}</span>
             <h1>
-              {active.title.map((line) => (
+              {titleLines.map((line) => (
                 <span className="line" key={line}>
-                  {line.split(active.emphasis).map((part, j, parts) => (
+                  {(activeSlide?.emphasis
+                    ? line.split(activeSlide.emphasis)
+                    : [line]
+                  ).map((part, j, parts) => (
                     <span key={`${line}-${j}`}>
                       {part}
-                      {j < parts.length - 1 ? <em>{active.emphasis}</em> : null}
+                      {j < parts.length - 1 ? <em>{activeSlide?.emphasis}</em> : null}
                     </span>
                   ))}
                 </span>
               ))}
             </h1>
-            <p>{active.text}</p>
-            <a href={active.href} className="btn-primary">
-              {active.cta}
+            <p>{activeSlide?.text}</p>
+            <a href={activeSlide?.href || '/shop'} className="btn-primary">
+              {activeSlide?.cta}
             </a>
           </div>
           <div className="hero-art">
             <div className="note" aria-hidden="true">
-              {active.note.split('\n').map((line) => (
+              {(activeSlide?.note || '').split('\n').map((line) => (
                 <span className="line" key={line}>
                   {line}
                 </span>

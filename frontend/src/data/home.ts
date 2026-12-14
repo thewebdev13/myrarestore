@@ -1,3 +1,16 @@
+export type ProductVariant = {
+  id: string
+  sku?: string
+  size?: string
+  color?: string
+  colorHex?: string
+  price: number
+  mrp: number
+  stock?: number
+  image?: string
+  allowBackorder?: boolean
+}
+
 export type Product = {
   slug: string
   name: string
@@ -5,17 +18,27 @@ export type Product = {
   mrp: number
   bg: string
   image: string
+  gallery?: string[]
   tags: string[]
   category: string
   categoryLabel: string
   description: string
   colors: { name: string; hex: string }[]
+  variants?: ProductVariant[]
   details: string[]
   shipping: string[]
+  categories?: string[]
   shippingWeightGrams?: number
   shippingLengthCm?: number
   shippingWidthCm?: number
   shippingHeightCm?: number
+  seoTitle?: string
+  seoDescription?: string
+  seoKeywords?: string
+  canonicalUrl?: string
+  ogTitle?: string
+  ogDescription?: string
+  ogImage?: string
 }
 
 export const navLinks = [

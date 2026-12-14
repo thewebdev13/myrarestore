@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch } from '../api'
+import { EyeIcon, EyeOffIcon } from '../components/Icons'
 import AdminDashboardPage from './AdminDashboardPage'
 import '../styles/admin.css'
 
@@ -28,6 +29,7 @@ export default function AdminAuthPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [setupKey, setSetupKey] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
 
   const loadStatus = useCallback(async () => {
     try {
@@ -130,17 +132,29 @@ export default function AdminAuthPage() {
                 onChange={(event) => setEmail(event.target.value)}
               />
             </label>
-            <label>
+            <label className="admin-password-field">
               Password
-              <input
-                required
-                type="password"
-                autoComplete={status.needsAdminSetup ? 'new-password' : 'current-password'}
-                minLength={12}
-                maxLength={72}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
+              <span className="admin-password-input">
+                <input
+                  required
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={status.needsAdminSetup ? 'new-password' : 'current-password'}
+                  minLength={12}
+                  maxLength={72}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="admin-password-toggle"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </span>
               {status.needsAdminSetup && <span>Use at least 12 characters.</span>}
             </label>
             <button type="submit" className="admin-primary-button" disabled={busy}>

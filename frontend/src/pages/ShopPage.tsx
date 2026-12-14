@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
+import SeoHead from '../components/SeoHead'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
@@ -85,6 +86,11 @@ export default function ShopPage() {
 
   return (
     <>
+      <SeoHead
+        title="Shop All | My Rare Store"
+        description="Browse rare finds, gifts, and unique products at My Rare Store."
+        canonical={`${typeof window !== 'undefined' ? window.location.origin : ''}/shop`}
+      />
       <SiteHeader />
 
       <section className="shop-hero" aria-label="Shop banner">

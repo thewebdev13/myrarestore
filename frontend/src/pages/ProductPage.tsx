@@ -1,16 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { apiResourceUrl } from '../api'
 import { CartIcon, HeartIcon } from '../components/Icons'
 import ProductCard from '../components/ProductCard'
+import SeoHead from '../components/SeoHead'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
-import {
-  discountPct,
-  formatInr,
-} from '../data/home'
+import { discountPct, formatInr } from '../data/home'
+import { getMaxPurchaseQty, isInStock, stockLabel } from '../lib/inventory'
 import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
 import '../styles/product.css'
@@ -30,18 +29,81 @@ export default function ProductPage() {
 
   const [qty, setQty] = useState(1)
   const [color, setColor] = useState(0)
+  const [variantIndex, setVariantIndex] = useState(0)
+  const [galleryIndex, setGalleryIndex] = useState(0)
   const [openPanel, setOpenPanel] = useState<'details' | 'shipping'>('details')
+
+  const variants = product?.variants ?? []
+  const selectedVariant = variants[variantIndex]
+  const maxQty = getMaxPurchaseQty(product, selectedVariant?.id)
+
+  useEffect(() => {
+    setQty(1)
+  }, [variantIndex, product?.slug])
+
+  useEffect(() => {
+    if (maxQty !== null && qty > maxQty) setQty(Math.max(1, maxQty))
+  }, [maxQty, qty])
 
   if (!product) {
     return <Navigate to="/" replace />
   }
 
-  const off = discountPct(product.price, product.mrp)
-  const lineTotal = product.price * qty
+  const price = selectedVariant?.price ?? product.price
+  const mrp = selectedVariant?.mrp ?? product.mrp
+  const available = isInStock(product, selectedVariant?.id)
+  const availabilityText = stockLabel(product, selectedVariant?.id)
+  const gallery = [
+    product.image,
+    ...(product.gallery ?? []).filter((image) => image && image !== product.image),
+    ...(selectedVariant?.image ? [selectedVariant.image] : []),
+  ].filter((image, index, list) => list.indexOf(image) === index)
+  const activeImage = gallery[Math.min(galleryIndex, gallery.length - 1)] || product.image
+  const off = discountPct(price, mrp)
+  const lineTotal = price * qty
   const wishlisted = isWishlisted(product.name)
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const pageUrl = `${origin}/product/${product.slug}`
+  const seoTitle = product.seoTitle || `${product.name} | My Rare Store`
+  const seoDescription = product.seoDescription || product.description
+  const ogImage = apiResourceUrl(product.ogImage || product.image)
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.name,
+    description: product.description,
+    image: gallery.map((image) =>
+      image.startsWith('http') ? image : `${origin}${apiResourceUrl(image)}`,
+    ),
+    sku: selectedVariant?.sku || product.slug,
+    brand: { '@type': 'Brand', name: 'My Rare Store' },
+    offers: {
+      '@type': 'Offer',
+      url: pageUrl,
+      priceCurrency: 'INR',
+      price: price.toFixed(2),
+      availability: available
+        ? selectedVariant?.allowBackorder && (selectedVariant.stock ?? 0) <= 0
+          ? 'https://schema.org/BackOrder'
+          : 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+    },
+  }
 
   return (
     <>
+      <SeoHead
+        title={seoTitle}
+        description={seoDescription}
+        keywords={product.seoKeywords}
+        canonical={product.canonicalUrl || pageUrl}
+        ogTitle={product.ogTitle || seoTitle}
+        ogDescription={product.ogDescription || seoDescription}
+        ogImage={ogImage.startsWith('http') ? ogImage : `${origin}${ogImage}`}
+        ogType="product"
+        jsonLd={jsonLd}
+      />
       <SiteHeader />
 
       <main className="wrap product-page">
@@ -54,8 +116,25 @@ export default function ProductPage() {
         </nav>
 
         <section className="pdp">
-          <div className={`pdp-media ${product.bg}`}>
-            <img src={apiResourceUrl(product.image)} alt={product.name} />
+          <div className="pdp-gallery">
+            <div className={`pdp-media ${product.bg}`}>
+              <img src={apiResourceUrl(activeImage)} alt={product.name} />
+            </div>
+            {gallery.length > 1 && (
+              <div className="pdp-thumbs" role="list">
+                {gallery.map((image, index) => (
+                  <button
+                    key={`${image}-${index}`}
+                    type="button"
+                    className={`pdp-thumb${galleryIndex === index ? ' on' : ''}`}
+                    onClick={() => setGalleryIndex(index)}
+                    aria-label={`View image ${index + 1}`}
+                  >
+                    <img src={apiResourceUrl(image)} alt="" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="pdp-info">
@@ -64,27 +143,69 @@ export default function ProductPage() {
             <p className="pdp-desc">{product.description}</p>
 
             <div className="pdp-price">
-              <b>{formatInr(product.price)}</b>
-              <s>{formatInr(product.mrp)}</s>
+              <b>{formatInr(price)}</b>
+              <s>{formatInr(mrp)}</s>
               <em>-{off}%</em>
             </div>
 
-            <div className="pdp-field">
-              <span className="pdp-label">Color Inspiration</span>
-              <div className="swatches">
-                {product.colors.map((swatch, index) => (
-                  <button
-                    key={swatch.name}
-                    type="button"
-                    className={`swatch${color === index ? ' on' : ''}`}
-                    style={{ background: swatch.hex }}
-                    aria-label={swatch.name}
-                    title={swatch.name}
-                    onClick={() => setColor(index)}
-                  />
-                ))}
+            {variants.length > 0 ? (
+              <div className="pdp-field">
+                <span className="pdp-label">Options</span>
+                <div className="variant-options">
+                  {variants.map((variant, index) => {
+                    const label = [variant.size, variant.color].filter(Boolean).join(' · ') ||
+                      variant.sku ||
+                      `Option ${index + 1}`
+                    const optionInStock = isInStock(product, variant.id)
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        className={`variant-chip${variantIndex === index ? ' on' : ''}${
+                          optionInStock ? '' : ' sold-out'
+                        }`}
+                        onClick={() => {
+                          setVariantIndex(index)
+                          if (variant.image) {
+                            const idx = gallery.indexOf(variant.image)
+                            if (idx >= 0) setGalleryIndex(idx)
+                          }
+                        }}
+                      >
+                        {variant.colorHex ? (
+                          <i style={{ background: variant.colorHex }} aria-hidden="true" />
+                        ) : null}
+                        <span>{label}</span>
+                        <small>{formatInr(variant.price)}</small>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-            </div>
+            ) : (
+              product.colors.length > 0 && (
+                <div className="pdp-field">
+                  <span className="pdp-label">Color Inspiration</span>
+                  <div className="swatches">
+                    {product.colors.map((swatch, index) => (
+                      <button
+                        key={swatch.name}
+                        type="button"
+                        className={`swatch${color === index ? ' on' : ''}`}
+                        style={{ background: swatch.hex }}
+                        aria-label={swatch.name}
+                        title={swatch.name}
+                        onClick={() => setColor(index)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )
+            )}
+
+            {availabilityText ? (
+              <p className={`pdp-stock${available ? '' : ' out'}`}>{availabilityText}</p>
+            ) : null}
 
             <div className="pdp-field">
               <span className="pdp-label">Quantity</span>
@@ -100,7 +221,12 @@ export default function ProductPage() {
                 <button
                   type="button"
                   aria-label="Increase quantity"
-                  onClick={() => setQty((value) => value + 1)}
+                  disabled={maxQty !== null && qty >= maxQty}
+                  onClick={() =>
+                    setQty((value) =>
+                      maxQty === null ? value + 1 : Math.min(maxQty, value + 1),
+                    )
+                  }
                 >
                   +
                 </button>
@@ -111,9 +237,17 @@ export default function ProductPage() {
               <button
                 type="button"
                 className="btn-cart"
-                onClick={() => addToCart(product.name, qty, product.slug)}
+                disabled={!available || (maxQty !== null && maxQty < 1)}
+                onClick={() =>
+                  addToCart(product.name, qty, product.slug, selectedVariant?.id)
+                }
               >
-                <CartIcon /> Add to Cart — {formatInr(lineTotal)}
+                <CartIcon />{' '}
+                {available
+                  ? `Add to Cart — ${formatInr(lineTotal)}`
+                  : selectedVariant?.allowBackorder
+                    ? 'Unavailable'
+                    : 'Out of stock'}
               </button>
               <button
                 type="button"
@@ -178,7 +312,7 @@ export default function ProductPage() {
       </main>
 
       <SiteFooter />
-      <div className={`toast${toast ? ' show' : ''}`}>{toast}</div>
+      {toast && <div className="toast">{toast}</div>}
     </>
   )
 }

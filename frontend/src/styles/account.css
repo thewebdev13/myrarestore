@@ -97,6 +97,42 @@
   font-size: 13px;
 }
 
+.account-password-input {
+  position: relative;
+  display: block;
+}
+
+.account-password-input input {
+  padding-right: 88px;
+}
+
+.account-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: #666;
+  background: #f4f2ef;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.account-password-toggle:hover {
+  color: #111;
+  background: #ebe7e2;
+}
+
+.account-password-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+
 .account-auth-form input:focus,
 .account-profile-form input:focus {
   border-color: #c32128;

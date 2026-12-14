@@ -101,7 +101,7 @@ export default function CartPage() {
                           <button
                             type="button"
                             aria-label={`Decrease ${item.name}`}
-                            onClick={() => updateQty(item.name, item.qty - 1)}
+                            onClick={() => updateQty(item.name, item.qty - 1, item.variantId)}
                           >
                             −
                           </button>
@@ -109,7 +109,7 @@ export default function CartPage() {
                           <button
                             type="button"
                             aria-label={`Increase ${item.name}`}
-                            onClick={() => updateQty(item.name, item.qty + 1)}
+                            onClick={() => updateQty(item.name, item.qty + 1, item.variantId)}
                           >
                             +
                           </button>
@@ -120,7 +120,7 @@ export default function CartPage() {
                         <button
                           type="button"
                           className="cart-line-remove"
-                          onClick={() => removeFromCart(item.name)}
+                          onClick={() => removeFromCart(item.name, item.variantId)}
                         >
                           Remove
                         </button>

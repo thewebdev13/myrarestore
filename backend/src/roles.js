@@ -7,6 +7,11 @@ const ROLE_PERMISSIONS = {
     'coupons:manage',
     'payments:manage',
     'shipping:manage',
+    'email:manage',
+    'seo:manage',
+    'site:manage',
+    'pages:manage',
+    'taxonomy:manage',
     'users:manage',
   ],
   manager: [
@@ -15,6 +20,8 @@ const ROLE_PERMISSIONS = {
     'products:manage',
     'orders:manage',
     'coupons:manage',
+    'pages:manage',
+    'taxonomy:manage',
   ],
   customer: ['account:view', 'orders:view-own', 'profile:manage-own'],
 }

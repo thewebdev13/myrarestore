@@ -22,21 +22,32 @@ function formatBytes(bytes: number) {
     : `${Math.round(bytes / 1024)} KB`
 }
 
+type MediaPickerProps = {
+  value?: string
+  onChange?: (url: string) => void
+  label?: string
+  multiple?: boolean
+  selected?: string[]
+  onChangeMany?: (urls: string[]) => void
+  max?: number
+}
+
 export default function MediaPicker({
-  value,
+  value = '',
   onChange,
   label = 'Product image',
-}: {
-  value: string
-  onChange: (url: string) => void
-  label?: string
-}) {
+  multiple = false,
+  selected = [],
+  onChangeMany,
+  max = 20,
+}: MediaPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [items, setItems] = useState<MediaItem[]>([])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState<string[]>([])
 
   const loadMedia = async () => {
     setLoading(true)
@@ -53,8 +64,11 @@ export default function MediaPicker({
   }
 
   useEffect(() => {
-    if (open) void loadMedia()
-  }, [open])
+    if (open) {
+      setPending(multiple ? [...selected] : value ? [value] : [])
+      void loadMedia()
+    }
+  }, [open, multiple, selected, value])
 
   const uploadImage = async (file: File | undefined) => {
     if (!file) return
@@ -70,8 +84,16 @@ export default function MediaPicker({
       if (!response.ok) throw new Error(await readError(response))
       const uploaded = (await response.json()) as MediaItem
       setItems((current) => [uploaded, ...current])
-      onChange(uploaded.url)
-      setOpen(false)
+      if (multiple) {
+        setPending((current) =>
+          current.includes(uploaded.url) || current.length >= max
+            ? current
+            : [...current, uploaded.url],
+        )
+      } else {
+        onChange?.(uploaded.url)
+        setOpen(false)
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not upload image.')
     } finally {
@@ -86,28 +108,62 @@ export default function MediaPicker({
       const response = await apiFetch(`/admin/media/${item.id}`, { method: 'DELETE' })
       if (!response.ok) throw new Error(await readError(response))
       setItems((current) => current.filter((media) => media.id !== item.id))
-      if (value === item.url) onChange('')
+      setPending((current) => current.filter((url) => url !== item.url))
+      if (!multiple && value === item.url) onChange?.('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not delete media.')
     }
   }
 
+  const togglePending = (url: string) => {
+    setPending((current) => {
+      if (current.includes(url)) return current.filter((item) => item !== url)
+      if (current.length >= max) return current
+      return [...current, url]
+    })
+  }
+
+  const confirmSelection = () => {
+    if (multiple) {
+      onChangeMany?.(pending)
+    } else if (pending[0]) {
+      onChange?.(pending[0])
+    }
+    setOpen(false)
+  }
+
   return (
     <div className="media-picker">
       <span className="media-picker-label">{label}</span>
-      <div className="media-picker-preview">
-        {value ? <img src={apiResourceUrl(value)} alt="" /> : <span className="media-picker-placeholder">No image selected</span>}
-        <div>
-          <button type="button" className="admin-secondary-button" onClick={() => setOpen(true)}>
-            {value ? 'Replace image' : 'Choose image'}
-          </button>
-          {value && (
-            <button type="button" className="admin-text-button" onClick={() => onChange('')}>
-              Remove
-            </button>
+      {!multiple && (
+        <div className="media-picker-preview">
+          {value ? (
+            <img src={apiResourceUrl(value)} alt="" />
+          ) : (
+            <span className="media-picker-placeholder">No image selected</span>
           )}
+          <div>
+            <button type="button" className="admin-secondary-button" onClick={() => setOpen(true)}>
+              {value ? 'Replace image' : 'Choose image'}
+            </button>
+            {value && (
+              <button type="button" className="admin-text-button" onClick={() => onChange?.('')}>
+                Remove
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+      {multiple && (
+        <div className="media-picker-multi-actions">
+          <button type="button" className="admin-secondary-button" onClick={() => setOpen(true)}>
+            {selected.length > 0 ? 'Add more images' : 'Choose images'}
+          </button>
+          <small>
+            {selected.length}/{max} selected
+          </small>
+        </div>
+      )}
 
       {open && (
         <div className="media-modal-backdrop" role="presentation" onMouseDown={() => setOpen(false)}>
@@ -121,9 +177,16 @@ export default function MediaPicker({
             <header>
               <div>
                 <span className="dashboard-eyebrow">MEDIA LIBRARY</span>
-                <h2>Choose or upload an image</h2>
+                <h2>{multiple ? 'Select images' : 'Choose or upload an image'}</h2>
+                {multiple ? (
+                  <p className="editor-help">
+                    Select up to {max} images, then confirm. {pending.length} selected.
+                  </p>
+                ) : null}
               </div>
-              <button type="button" aria-label="Close media library" onClick={() => setOpen(false)}>×</button>
+              <button type="button" aria-label="Close media library" onClick={() => setOpen(false)}>
+                ×
+              </button>
             </header>
 
             <div className="media-upload">
@@ -133,34 +196,75 @@ export default function MediaPicker({
                 accept="image/jpeg,image/png,image/webp"
                 onChange={(event) => void uploadImage(event.target.files?.[0])}
               />
-              <button type="button" className="admin-primary-button" disabled={uploading} onClick={() => inputRef.current?.click()}>
+              <button
+                type="button"
+                className="admin-primary-button"
+                disabled={uploading}
+                onClick={() => inputRef.current?.click()}
+              >
                 {uploading ? 'Uploading…' : 'Upload new image'}
               </button>
               <small>JPG, PNG or WebP · Maximum 10 MB · Optimized automatically</small>
             </div>
 
-            {error && <div className="admin-alert" role="alert">{error}</div>}
+            {error && (
+              <div className="admin-alert" role="alert">
+                {error}
+              </div>
+            )}
             {loading ? (
               <p className="admin-empty">Loading media…</p>
             ) : items.length === 0 ? (
               <p className="admin-empty">No uploaded images yet.</p>
             ) : (
               <div className="media-grid">
-                {items.map((item) => (
-                  <article key={item.id} className={value === item.url ? 'selected' : undefined}>
-                    <button type="button" className="media-select" onClick={() => {
-                      onChange(item.url)
-                      setOpen(false)
-                    }}>
-                      <img src={apiResourceUrl(item.url)} alt={item.originalName} />
-                      <strong>{item.originalName}</strong>
-                      <small>{item.width}×{item.height} · {formatBytes(item.sizeBytes)}</small>
-                    </button>
-                    <button type="button" className="media-delete" onClick={() => void removeMedia(item)}>Delete</button>
-                  </article>
-                ))}
+                {items.map((item) => {
+                  const isSelected = pending.includes(item.url)
+                  return (
+                    <article key={item.id} className={isSelected ? 'selected' : undefined}>
+                      <button
+                        type="button"
+                        className="media-select"
+                        onClick={() => {
+                          if (multiple) togglePending(item.url)
+                          else {
+                            onChange?.(item.url)
+                            setOpen(false)
+                          }
+                        }}
+                      >
+                        <img src={apiResourceUrl(item.url)} alt={item.originalName} />
+                        <strong>{item.originalName}</strong>
+                        <small>
+                          {item.width}×{item.height} · {formatBytes(item.sizeBytes)}
+                        </small>
+                        {multiple && isSelected ? (
+                          <span className="media-selected-badge">Selected</span>
+                        ) : null}
+                      </button>
+                      <button
+                        type="button"
+                        className="media-delete"
+                        onClick={() => void removeMedia(item)}
+                      >
+                        Delete
+                      </button>
+                    </article>
+                  )
+                })}
               </div>
             )}
+
+            {multiple ? (
+              <footer className="media-modal-footer">
+                <button type="button" className="admin-secondary-button" onClick={() => setOpen(false)}>
+                  Cancel
+                </button>
+                <button type="button" className="admin-primary-button" onClick={confirmSelection}>
+                  Use {pending.length || 0} image{pending.length === 1 ? '' : 's'}
+                </button>
+              </footer>
+            ) : null}
           </section>
         </div>
       )}
