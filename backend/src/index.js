@@ -64,6 +64,7 @@ const { loadEmailSettings, sendTemplatedEmail, sendTestEmail, sendWelcomeEmail }
 const { validateEmailSettings } = require('./email-settings')
 
 const app = express()
+app.set('trust proxy', 'loopback');
 const PORT = process.env.PORT || 4000
 const HOST = process.env.NODE_ENV === 'development' ? '127.0.0.1' : '0.0.0.0'
 const CLIENT_ORIGINS = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
