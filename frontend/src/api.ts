@@ -1,4 +1,8 @@
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+// In local Vite, always call same-origin /api so the dev proxy handles live/local backends.
+// Absolute VITE_API_URL (e.g. https://myrarestore.com/api) from the browser hits CORS and 500s.
+const API_BASE_URL = (
+  import.meta.env.DEV ? '/api' : import.meta.env.VITE_API_URL || '/api'
+).replace(/\/+$/, '')
 
 export function apiUrl(path: string) {
   return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`

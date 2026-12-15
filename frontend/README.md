@@ -1,32 +1,40 @@
-# React + TypeScript + Vite
+# My Rare Store — frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+## Designer / frontend-only setup (no Postgres)
 
-Currently, two official plugins are available:
+You do **not** need pgAdmin or a local database. The live site API already serves live data.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+cp .env.development.local.example .env.development.local
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Open `http://localhost:5173`.
+
+| File | Value | Why |
+|---|---|---|
+| `.env.development` | `VITE_API_URL=/api` | Browser talks to Vite (same origin) |
+| `.env.development.local` | `VITE_DEV_API_PROXY=https://myrarestore.com` | Vite forwards `/api` to live backend |
+
+**Do not** set `VITE_API_URL=https://myrarestore.com/api` in the browser. That is cross-origin, and live CORS rejects `localhost` → Network shows **500**.
+
+Flow that works:
+
+`browser → localhost:5173/api/... → Vite proxy → myrarestore.com/api/...` (live DB)
+
+## Optional: call live API URL directly from the browser
+
+Only if someone updates **live** backend env on the VPS:
+
+```dotenv
+CLIENT_ORIGIN=https://myrarestore.com,http://localhost:5173
+COOKIE_SAME_SITE=none
+COOKIE_SECURE=true
+```
+
+Then restart the live API. After that, `VITE_API_URL=https://myrarestore.com/api` can work from localhost. Prefer the proxy setup above — no VPS change needed.
+
+## Production build
+
+`.env.production` keeps `VITE_API_URL=/api` for same-origin deploy behind nginx.
