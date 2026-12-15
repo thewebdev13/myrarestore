@@ -253,6 +253,10 @@ a.account-back {
   align-items: start;
 }
 
+.account-layout > * {
+  min-width: 0;
+}
+
 .account-sidebar,
 .account-panel,
 .account-welcome-card,
