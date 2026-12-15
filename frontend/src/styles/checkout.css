@@ -455,6 +455,10 @@ a.order-cta {
 }
 
 @media (max-width: 560px) {
+  .checkout-block {
+    padding: 16px;
+  }
+
   .cart-line {
     grid-template-columns: 72px 1fr;
   }

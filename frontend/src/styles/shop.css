@@ -216,10 +216,24 @@
 
 @media (max-width: 560px) {
   .shop-hero {
-    min-height: 240px;
+    min-height: 220px;
   }
 
   .shop-hero-copy h1 {
     font-size: 32px;
+  }
+
+  .shop-hero-copy p {
+    font-size: 15px;
+  }
+
+  .shop-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .shop-sort,
+  .shop-sort select {
+    width: 100%;
   }
 }
