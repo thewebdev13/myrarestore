@@ -7,6 +7,8 @@ const {
   signAdminToken,
   signCustomerToken,
   validateCredentials,
+  validateEmail,
+  validatePassword,
   verifyAdminToken,
   verifyCustomerToken,
   verifyPassword,
@@ -31,6 +33,10 @@ test('normalizes email and enforces password length and bcrypt byte limits', () 
     validateCredentials('admin@example.com', 'é'.repeat(37)).error,
     /72 bytes/,
   )
+  assert.deepEqual(validateEmail(' Admin@Example.com '), { email: 'admin@example.com' })
+  assert.match(validateEmail('bad-email').error, /email/)
+  assert.equal(validatePassword('correct horse battery').error, undefined)
+  assert.match(validatePassword('short').error, /12 characters/)
 })
 
 test('compares admin setup keys and hashes passwords', async () => {

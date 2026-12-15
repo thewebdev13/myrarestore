@@ -15,6 +15,8 @@ const {
   signAdminToken,
   signCustomerToken,
   validateCredentials,
+  validateEmail,
+  validatePassword,
   verifyAdminToken,
   verifyCustomerToken,
   verifyPassword,
@@ -58,7 +60,7 @@ const {
   validateCustomer,
   verifyRazorpaySignature,
 } = require('./payments')
-const { loadEmailSettings, sendTestEmail, sendWelcomeEmail } = require('./mail')
+const { loadEmailSettings, sendTemplatedEmail, sendTestEmail, sendWelcomeEmail } = require('./mail')
 const { validateEmailSettings } = require('./email-settings')
 
 const app = express()
@@ -313,6 +315,18 @@ function createOrderId() {
   return `MRS-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
 }
 
+function storefrontOrigin() {
+  const origin = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+    .split(',')
+    .map((value) => value.trim())
+    .find(Boolean)
+  return (origin || 'http://localhost:5173').replace(/\/$/, '')
+}
+
+function hashResetToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex')
+}
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -326,6 +340,13 @@ const registrationLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many setup attempts. Try again later.' },
+})
+const passwordResetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset attempts. Try again later.' },
 })
 
 function clearAdminCookie(res) {
@@ -567,6 +588,120 @@ app.post('/api/account/login', loginLimiter, async (req, res) => {
       phone: user.phone,
     },
   })
+})
+
+app.post('/api/account/forgot-password', passwordResetLimiter, async (req, res) => {
+  const emailResult = validateEmail(req.body?.email)
+  if (emailResult.error) return res.status(400).json({ error: emailResult.error })
+
+  const genericMessage =
+    'If an account exists for that email, we sent a password reset link. Check your inbox.'
+
+  const { rows } = await pool.query(
+    `SELECT id, email, first_name
+       FROM users
+      WHERE email = $1 AND role = 'customer'`,
+    [emailResult.email],
+  )
+  const user = rows[0]
+  if (!user) {
+    return res.json({ message: genericMessage })
+  }
+
+  const token = crypto.randomBytes(32).toString('hex')
+  const tokenHash = hashResetToken(token)
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000)
+
+  await pool.query(
+    `DELETE FROM password_reset_tokens
+      WHERE user_id = $1 OR expires_at < NOW() OR used_at IS NOT NULL`,
+    [user.id],
+  )
+  await pool.query(
+    `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+     VALUES ($1, $2, $3)`,
+    [user.id, tokenHash, expiresAt],
+  )
+
+  const resetUrl = `${storefrontOrigin()}/reset-password?token=${token}`
+  void sendTemplatedEmail(
+    {
+      to: user.email,
+      key: 'password_reset',
+      vars: {
+        firstName: user.first_name?.trim() || 'there',
+        resetUrl,
+        resetLink: resetUrl,
+      },
+    },
+    JWT_SECRET,
+  ).catch((mailError) => {
+    console.error('[mail] Password reset email failed:', mailError.message || mailError)
+  })
+
+  res.json({ message: genericMessage })
+})
+
+app.post('/api/account/reset-password', passwordResetLimiter, async (req, res) => {
+  const token = typeof req.body?.token === 'string' ? req.body.token.trim() : ''
+  if (!token || token.length < 32 || token.length > 200) {
+    return res.status(400).json({ error: 'This reset link is invalid or has expired.' })
+  }
+
+  const passwordResult = validatePassword(req.body?.password)
+  if (passwordResult.error) return res.status(400).json({ error: passwordResult.error })
+
+  const tokenHash = hashResetToken(token)
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const { rows } = await client.query(
+      `SELECT t.id, t.user_id, u.email, u.role, u.first_name, u.last_name, u.phone
+         FROM password_reset_tokens t
+         JOIN users u ON u.id = t.user_id
+        WHERE t.token_hash = $1
+          AND t.used_at IS NULL
+          AND t.expires_at > NOW()
+          AND u.role = 'customer'
+        FOR UPDATE OF t`,
+      [tokenHash],
+    )
+    const row = rows[0]
+    if (!row) {
+      await client.query('ROLLBACK')
+      return res.status(400).json({ error: 'This reset link is invalid or has expired.' })
+    }
+
+    const passwordHash = await hashPassword(req.body.password)
+    await client.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [
+      passwordHash,
+      row.user_id,
+    ])
+    await client.query(
+      `UPDATE password_reset_tokens
+          SET used_at = NOW()
+        WHERE id = $1`,
+      [row.id],
+    )
+    await client.query(
+      `DELETE FROM password_reset_tokens
+        WHERE user_id = $1 AND id <> $2`,
+      [row.user_id, row.id],
+    )
+    await client.query('COMMIT')
+
+    clearCustomerCookie(res)
+    res.json({ message: 'Your password has been updated. You can sign in now.' })
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK')
+    } catch (rollbackError) {
+      console.error('Password reset rollback failed:', rollbackError)
+    }
+    throw error
+  } finally {
+    client.release()
+  }
 })
 
 app.post('/api/account/logout', (_req, res) => {

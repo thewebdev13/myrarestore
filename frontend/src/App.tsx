@@ -11,6 +11,7 @@ import { WishlistProvider } from './context/WishlistContext'
 import AdminAuthPage from './pages/AdminAuthPage'
 import AccountAuthPage from './pages/AccountAuthPage'
 import AccountPage from './pages/AccountPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import CartPage from './pages/CartPage'
 import CheckoutPage from './pages/CheckoutPage'
 import HomePage from './pages/HomePage'
@@ -47,6 +48,7 @@ function App() {
                     <Route path="/product/:slug" element={<ProductPage />} />
                     <Route path="/login" element={<AccountAuthPage />} />
                     <Route path="/register" element={<AccountAuthPage />} />
+                    <Route path="/reset-password" element={<ResetPasswordPage />} />
                     <Route path="/account" element={<AccountPage />} />
                     <Route path="/page/:slug" element={<StaticContentPage />} />
                     <Route path="/admin" element={<AdminAuthPage />} />

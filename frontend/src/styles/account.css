@@ -150,6 +150,28 @@
   gap: 14px;
 }
 
+.account-auth-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -6px;
+}
+
+.account-text-link {
+  color: #bd1c22;
+  font-size: 12px;
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.account-text-link:hover {
+  color: #8f1218;
+}
+
 .account-primary-button {
   min-height: 46px;
   padding: 0 18px;
@@ -185,9 +207,23 @@
 .account-back {
   display: inline-block;
   margin-top: 22px;
+  padding: 0;
+  border: 0;
   color: #555;
+  background: none;
+  font: inherit;
   font-size: 12px;
   font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+a.account-back {
+  text-decoration: none;
+}
+
+.account-back:hover {
+  color: #171717;
 }
 
 .account-shell {

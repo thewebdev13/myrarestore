@@ -13,7 +13,7 @@ function normalizeEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : ''
 }
 
-function validateCredentials(email, password) {
+function validateEmail(email) {
   const normalizedEmail = normalizeEmail(email)
   if (
     normalizedEmail.length > 254 ||
@@ -21,13 +21,25 @@ function validateCredentials(email, password) {
   ) {
     return { error: 'Enter a valid email address.' }
   }
+  return { email: normalizedEmail }
+}
+
+function validatePassword(password) {
   if (typeof password !== 'string' || password.length < 12) {
     return { error: 'Password must be at least 12 characters.' }
   }
   if (Buffer.byteLength(password, 'utf8') > 72) {
     return { error: 'Password must be no more than 72 bytes.' }
   }
-  return { email: normalizedEmail }
+  return {}
+}
+
+function validateCredentials(email, password) {
+  const emailResult = validateEmail(email)
+  if (emailResult.error) return emailResult
+  const passwordResult = validatePassword(password)
+  if (passwordResult.error) return passwordResult
+  return { email: emailResult.email }
 }
 
 function matchesSetupKey(provided, expected) {
@@ -83,6 +95,8 @@ module.exports = {
   signAdminToken,
   signCustomerToken,
   validateCredentials,
+  validateEmail,
+  validatePassword,
   verifyAdminToken,
   verifyCustomerToken,
   verifyPassword,
