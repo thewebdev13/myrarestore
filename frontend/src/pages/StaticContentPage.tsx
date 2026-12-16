@@ -6,6 +6,7 @@ import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { getStaticPage } from '../data/staticPages'
 import '../styles/static-page.css'
+import '../styles/rich-text-editor.css'
 
 type CmsPage = {
   slug: string
@@ -108,21 +109,32 @@ export default function StaticContentPage() {
         ) : null}
         {page.contentHtml ? (
           <div
-            className="static-sections"
+            className="static-sections rich-text-content"
             dangerouslySetInnerHTML={{ __html: page.contentHtml }}
           />
-        ) : (
+        ) : null}
+        {page.sections?.length > 0 ? (
           <div className="static-sections">
-            {page.sections.map((section) => (
-              <section key={section.heading}>
-                <h2>{section.heading}</h2>
-                {section.body.map((paragraph) => (
-                  <p key={paragraph}>{paragraph}</p>
-                ))}
-              </section>
-            ))}
+            {page.sections.map((section, index) => {
+              const parts = section.body ?? []
+              const joined = parts.join('\n')
+              const isHtml = /<\/?[a-z][\s\S]*>/i.test(joined)
+              return (
+                <section key={`${section.heading}-${index}`}>
+                  <h2>{section.heading}</h2>
+                  {isHtml ? (
+                    <div
+                      className="rich-text-content"
+                      dangerouslySetInnerHTML={{ __html: parts.join('') }}
+                    />
+                  ) : (
+                    parts.map((paragraph) => <p key={paragraph}>{paragraph}</p>)
+                  )}
+                </section>
+              )
+            })}
           </div>
-        )}
+        ) : null}
         <Link to="/shop" className="static-cta">
           Continue shopping →
         </Link>

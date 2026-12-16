@@ -1,9 +1,25 @@
+export type ProductAttributeTerm = {
+  id: string
+  name: string
+  colorHex?: string
+}
+
+export type ProductAttribute = {
+  id: string
+  name: string
+  visible?: boolean
+  variation?: boolean
+  terms: ProductAttributeTerm[]
+}
+
 export type ProductVariant = {
   id: string
   sku?: string
   size?: string
   color?: string
   colorHex?: string
+  /** Attribute name → term name (WooCommerce-style). */
+  attributes?: Record<string, string>
   price: number
   mrp: number
   stock?: number
@@ -24,6 +40,7 @@ export type Product = {
   categoryLabel: string
   description: string
   colors: { name: string; hex: string }[]
+  attributes?: ProductAttribute[]
   variants?: ProductVariant[]
   details: string[]
   shipping: string[]

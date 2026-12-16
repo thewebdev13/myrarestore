@@ -328,17 +328,29 @@ function validateEmailTemplate(body, { partial = false } = {}) {
   return null
 }
 
+function normalizeParentId(value) {
+  if (value === null || value === undefined || value === '' || value === 0) return null
+  const id = Number(value)
+  if (!Number.isInteger(id) || id < 1) return undefined
+  return id
+}
+
 function toCategory(row) {
-  return {
+  const item = {
     id: Number(row.id),
     slug: row.slug,
     name: row.name,
     label: row.label || row.name,
     description: row.description || '',
     image: row.image || '',
+    parentId: row.parent_id == null ? null : Number(row.parent_id),
     sortOrder: Number(row.sort_order) || 0,
     active: Boolean(row.active),
   }
+  if (row.product_count !== undefined && row.product_count !== null) {
+    item.productCount = Number(row.product_count) || 0
+  }
+  return item
 }
 
 function validateCategory(body) {
@@ -348,9 +360,12 @@ function validateCategory(body) {
   }
   if (!isText(body.name, 120)) return 'Category name is required.'
   if (!isOptionalText(body.label || '', 150)) return 'Category label is too long.'
-  if (!isOptionalText(body.description || '', 500)) return 'Description is too long.'
+  if (!isOptionalText(body.description || '', 5000)) return 'Description is too long.'
   if (body.image && (!isText(body.image, 500) || !IMAGE_PATTERN.test(body.image))) {
     return 'Category image must be a path or HTTPS URL.'
+  }
+  if (body.parentId !== undefined && body.parentId !== null && normalizeParentId(body.parentId) === undefined) {
+    return 'Parent category is invalid.'
   }
   if (
     body.sortOrder !== undefined &&
@@ -365,13 +380,18 @@ function validateCategory(body) {
 }
 
 function toTag(row) {
-  return {
+  const item = {
     id: Number(row.id),
     slug: row.slug,
     name: row.name,
+    parentId: row.parent_id == null ? null : Number(row.parent_id),
     sortOrder: Number(row.sort_order) || 0,
     active: Boolean(row.active),
   }
+  if (row.product_count !== undefined && row.product_count !== null) {
+    item.productCount = Number(row.product_count) || 0
+  }
+  return item
 }
 
 function validateTag(body) {
@@ -380,6 +400,9 @@ function validateTag(body) {
     return 'Tag slug must be lowercase letters, numbers, and hyphens.'
   }
   if (!isText(body.name, 120)) return 'Tag name is required.'
+  if (body.parentId !== undefined && body.parentId !== null && normalizeParentId(body.parentId) === undefined) {
+    return 'Parent tag is invalid.'
+  }
   if (
     body.sortOrder !== undefined &&
     (!Number.isInteger(body.sortOrder) || body.sortOrder < 0 || body.sortOrder > 10000)
@@ -434,9 +457,9 @@ function validateCmsPage(body) {
     if (
       !Array.isArray(section.body) ||
       section.body.length > 30 ||
-      !section.body.every((line) => isText(line, 2000))
+      !section.body.every((line) => isText(line, 20000))
     ) {
-      return 'Each section body must be a list of text paragraphs.'
+      return 'Each section body must be a list of text paragraphs or HTML blocks.'
     }
   }
   for (const [field, max] of [
@@ -485,6 +508,7 @@ function validateHeroSlides(slides) {
 module.exports = {
   DEFAULT_CMS_PAGES,
   DEFAULT_EMAIL_TEMPLATES,
+  normalizeParentId,
   toCategory,
   toCmsPage,
   toEmailTemplate,

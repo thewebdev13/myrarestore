@@ -23,13 +23,19 @@ const {
 } = require('./auth')
 const { initializeDatabase, pool, toProduct } = require('./db')
 const { toHomeContent, validateHomeContent } = require('./content')
-const { toSeoSettings, validateProduct, validateSeoSettings } = require('./products')
+const {
+  toSeoSettings,
+  validateProduct,
+  validateSeoSettings,
+  variantDisplayLabel,
+} = require('./products')
 const {
   sanitizeSiteSettings,
   toSiteSettings,
   validateSiteSettings,
 } = require('./site-settings')
 const {
+  normalizeParentId,
   toCategory,
   toCmsPage,
   toEmailTemplate,
@@ -39,6 +45,31 @@ const {
   validateEmailTemplate,
   validateTag,
 } = require('./cms')
+
+async function resolveTaxonomyParentId(table, parentId, selfId = null) {
+  const normalized = normalizeParentId(parentId)
+  if (normalized === undefined) return { error: 'Parent is invalid.' }
+  if (normalized === null) return { parentId: null }
+  if (selfId != null && Number(selfId) === normalized) {
+    return { error: 'An item cannot be its own parent.' }
+  }
+  const { rows } = await pool.query(`SELECT id, parent_id FROM ${table}`)
+  const byId = new Map(rows.map((row) => [Number(row.id), row.parent_id == null ? null : Number(row.parent_id)]))
+  if (!byId.has(normalized)) return { error: 'Parent not found.' }
+  if (selfId != null) {
+    let cursor = normalized
+    const seen = new Set()
+    while (cursor != null) {
+      if (Number(cursor) === Number(selfId)) {
+        return { error: 'Parent would create a circular hierarchy.' }
+      }
+      if (seen.has(cursor)) break
+      seen.add(cursor)
+      cursor = byId.get(cursor) ?? null
+    }
+  }
+  return { parentId: normalized }
+}
 const { calculateCouponDiscount, validateCoupon } = require('./commerce')
 const { hasPermission, ROLE_PERMISSIONS, validateUser } = require('./roles')
 const { decryptSecret, encryptSecret } = require('./secrets')
@@ -254,9 +285,7 @@ async function resolveCartItems(requestedItems) {
         throw Object.assign(
           new Error(
             `Only ${variant.stock} unit${variant.stock === 1 ? '' : 's'} of ${product.name} ${
-              variant.size || variant.color
-                ? `(${[variant.size, variant.color].filter(Boolean).join(' / ')}) `
-                : ''
+              variantDisplayLabel(variant) ? `(${variantDisplayLabel(variant)}) ` : ''
             }are available.`,
           ),
           { status: 409 },
@@ -265,9 +294,8 @@ async function resolveCartItems(requestedItems) {
     }
 
     const unitPrice = Number(variant?.price ?? product.price)
-    const labelParts = [variant?.size, variant?.color].filter(Boolean)
-    const displayName =
-      labelParts.length > 0 ? `${product.name} (${labelParts.join(' / ')})` : product.name
+    const labelParts = variant ? variantDisplayLabel(variant) : ''
+    const displayName = labelParts ? `${product.name} (${labelParts})` : product.name
 
     return {
       slug: product.slug,
@@ -844,7 +872,7 @@ app.post('/api/auth/logout', (_req, res) => {
 app.get('/api/products', async (_req, res) => {
   const { rows } = await pool.query(
     `SELECT slug, name, price, mrp, bg, image, gallery, tags, category, category_label,
-            categories, description, colors, variants, details, shipping, shipping_weight_grams,
+            categories, description, colors, attributes, variants, details, shipping, shipping_weight_grams,
             shipping_length_cm, shipping_width_cm, shipping_height_cm,
             seo_title, seo_description, seo_keywords, canonical_url,
             og_title, og_description, og_image
@@ -1738,7 +1766,7 @@ app.patch('/api/admin/orders/:id/status', requireStaff, requirePermission('order
 })
 
 const PRODUCT_RETURNING = `slug, name, price, mrp, bg, image, gallery, tags, category, category_label,
-               categories, description, colors, variants, details, shipping, shipping_weight_grams,
+               categories, description, colors, attributes, variants, details, shipping, shipping_weight_grams,
                shipping_length_cm, shipping_width_cm, shipping_height_cm,
                seo_title, seo_description, seo_keywords, canonical_url,
                og_title, og_description, og_image`
@@ -1765,6 +1793,7 @@ function productValues(product) {
     categories,
     product.description.trim(),
     JSON.stringify(product.colors),
+    JSON.stringify(product.attributes || []),
     JSON.stringify(product.variants || []),
     product.details.map((item) => item.trim()).filter(Boolean),
     product.shipping.map((item) => item.trim()).filter(Boolean),
@@ -1787,12 +1816,12 @@ async function insertProduct(client, product) {
   const { rows } = await client.query(
     `INSERT INTO products
        (slug, name, price, mrp, bg, image, gallery, tags, category, category_label,
-        categories, description, colors, variants, details, shipping, shipping_weight_grams,
+        categories, description, colors, attributes, variants, details, shipping, shipping_weight_grams,
         shipping_length_cm, shipping_width_cm, shipping_height_cm,
         seo_title, seo_description, seo_keywords, canonical_url,
         og_title, og_description, og_image)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15, $16,
-             $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb, $16, $17,
+             $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
      RETURNING ${PRODUCT_RETURNING}`,
     values,
   )
@@ -1981,12 +2010,12 @@ app.put('/api/admin/products/:slug', requireStaff, requirePermission('products:m
       `UPDATE products
           SET slug = $1, name = $2, price = $3, mrp = $4, bg = $5, image = $6,
               gallery = $7, tags = $8, category = $9, category_label = $10, categories = $11,
-              description = $12, colors = $13::jsonb, variants = $14::jsonb, details = $15,
-              shipping = $16, shipping_weight_grams = $17, shipping_length_cm = $18,
-              shipping_width_cm = $19, shipping_height_cm = $20,
-              seo_title = $21, seo_description = $22, seo_keywords = $23, canonical_url = $24,
-              og_title = $25, og_description = $26, og_image = $27, updated_at = NOW()
-        WHERE slug = $28
+              description = $12, colors = $13::jsonb, attributes = $14::jsonb, variants = $15::jsonb,
+              details = $16, shipping = $17, shipping_weight_grams = $18, shipping_length_cm = $19,
+              shipping_width_cm = $20, shipping_height_cm = $21,
+              seo_title = $22, seo_description = $23, seo_keywords = $24, canonical_url = $25,
+              og_title = $26, og_description = $27, og_image = $28, updated_at = NOW()
+        WHERE slug = $29
         RETURNING ${PRODUCT_RETURNING}`,
       [...values, req.params.slug],
     )
@@ -2208,7 +2237,15 @@ app.get(
   requirePermission('taxonomy:manage'),
   async (_req, res) => {
     const { rows } = await pool.query(
-      `SELECT * FROM categories ORDER BY sort_order ASC, name ASC`,
+      `SELECT c.*,
+              (
+                SELECT COUNT(*)::int
+                  FROM products p
+                 WHERE p.category = c.slug
+                    OR c.slug = ANY (COALESCE(p.categories, '{}'::text[]))
+              ) AS product_count
+         FROM categories c
+        ORDER BY c.sort_order ASC, c.name ASC`,
     )
     res.json(rows.map(toCategory))
   },
@@ -2221,10 +2258,12 @@ app.post(
   async (req, res) => {
     const error = validateCategory(req.body)
     if (error) return res.status(400).json({ error })
+    const parent = await resolveTaxonomyParentId('categories', req.body.parentId)
+    if (parent.error) return res.status(400).json({ error: parent.error })
     try {
       const { rows } = await pool.query(
-        `INSERT INTO categories (slug, name, label, description, image, sort_order, active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO categories (slug, name, label, description, image, parent_id, sort_order, active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING *`,
         [
           req.body.slug.trim(),
@@ -2232,6 +2271,7 @@ app.post(
           (req.body.label || req.body.name).trim(),
           (req.body.description || '').trim(),
           (req.body.image || '').trim(),
+          parent.parentId,
           req.body.sortOrder ?? 0,
           req.body.active !== false,
         ],
@@ -2253,12 +2293,14 @@ app.put(
   async (req, res) => {
     const error = validateCategory(req.body)
     if (error) return res.status(400).json({ error })
+    const parent = await resolveTaxonomyParentId('categories', req.body.parentId, req.params.id)
+    if (parent.error) return res.status(400).json({ error: parent.error })
     try {
       const { rows } = await pool.query(
         `UPDATE categories
             SET slug = $1, name = $2, label = $3, description = $4, image = $5,
-                sort_order = $6, active = $7, updated_at = NOW()
-          WHERE id = $8
+                parent_id = $6, sort_order = $7, active = $8, updated_at = NOW()
+          WHERE id = $9
           RETURNING *`,
         [
           req.body.slug.trim(),
@@ -2266,6 +2308,7 @@ app.put(
           (req.body.label || req.body.name).trim(),
           (req.body.description || '').trim(),
           (req.body.image || '').trim(),
+          parent.parentId,
           req.body.sortOrder ?? 0,
           req.body.active !== false,
           req.params.id,
@@ -2300,7 +2343,16 @@ app.get(
   requireStaff,
   requirePermission('taxonomy:manage'),
   async (_req, res) => {
-    const { rows } = await pool.query(`SELECT * FROM tags ORDER BY sort_order ASC, name ASC`)
+    const { rows } = await pool.query(
+      `SELECT t.*,
+              (
+                SELECT COUNT(*)::int
+                  FROM products p
+                 WHERE t.name = ANY (COALESCE(p.tags, '{}'::text[]))
+              ) AS product_count
+         FROM tags t
+        ORDER BY t.sort_order ASC, t.name ASC`,
+    )
     res.json(rows.map(toTag))
   },
 )
@@ -2312,14 +2364,17 @@ app.post(
   async (req, res) => {
     const error = validateTag(req.body)
     if (error) return res.status(400).json({ error })
+    const parent = await resolveTaxonomyParentId('tags', req.body.parentId)
+    if (parent.error) return res.status(400).json({ error: parent.error })
     try {
       const { rows } = await pool.query(
-        `INSERT INTO tags (slug, name, sort_order, active)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO tags (slug, name, parent_id, sort_order, active)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING *`,
         [
           req.body.slug.trim(),
           req.body.name.trim(),
+          parent.parentId,
           req.body.sortOrder ?? 0,
           req.body.active !== false,
         ],
@@ -2341,15 +2396,18 @@ app.put(
   async (req, res) => {
     const error = validateTag(req.body)
     if (error) return res.status(400).json({ error })
+    const parent = await resolveTaxonomyParentId('tags', req.body.parentId, req.params.id)
+    if (parent.error) return res.status(400).json({ error: parent.error })
     try {
       const { rows } = await pool.query(
         `UPDATE tags
-            SET slug = $1, name = $2, sort_order = $3, active = $4, updated_at = NOW()
-          WHERE id = $5
+            SET slug = $1, name = $2, parent_id = $3, sort_order = $4, active = $5, updated_at = NOW()
+          WHERE id = $6
           RETURNING *`,
         [
           req.body.slug.trim(),
           req.body.name.trim(),
+          parent.parentId,
           req.body.sortOrder ?? 0,
           req.body.active !== false,
           req.params.id,

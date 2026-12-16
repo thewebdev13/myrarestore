@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { apiFetch } from '../api'
 import ProductCard from '../components/ProductCard'
 import SeoHead from '../components/SeoHead'
@@ -7,6 +7,7 @@ import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
 import { useProductCatalog } from '../context/ProductCatalogContext'
+import { categoryShopHref } from '../lib/shopPaths'
 import '../styles/mockup.css'
 import '../styles/shop.css'
 
@@ -33,10 +34,23 @@ type ShopTag = {
 export default function ShopPage() {
   const { toast } = useCart()
   const { products } = useProductCatalog()
+  const navigate = useNavigate()
+  const { categorySlug: categoryFromPath } = useParams<{ categorySlug?: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const [sort, setSort] = useState<SortId>('featured')
   const [taxonomyCategories, setTaxonomyCategories] = useState<ShopCategory[]>([])
   const [taxonomyTags, setTaxonomyTags] = useState<ShopTag[]>([])
+
+  // Legacy /shop?category=slug → pretty /category/slug
+  useEffect(() => {
+    if (categoryFromPath) return
+    const legacy = searchParams.get('category')
+    if (!legacy) return
+    const next = new URLSearchParams(searchParams)
+    next.delete('category')
+    const query = next.toString()
+    navigate(`${categoryShopHref(legacy)}${query ? `?${query}` : ''}`, { replace: true })
+  }, [categoryFromPath, navigate, searchParams])
 
   useEffect(() => {
     let active = true
@@ -87,7 +101,7 @@ export default function ShopPage() {
   }, [products, taxonomyTags])
 
   const activeChip = searchParams.get('filter') || 'All'
-  const activeCategory = searchParams.get('category') || ''
+  const activeCategory = categoryFromPath || searchParams.get('category') || ''
   const query = searchParams.get('q') || ''
 
   const setFilter = (filter: string) => {
@@ -97,11 +111,15 @@ export default function ShopPage() {
     setSearchParams(next, { replace: true })
   }
 
-  const setCategory = (categorySlug: string) => {
+  const setCategory = (slug: string) => {
     const next = new URLSearchParams(searchParams)
-    if (!categorySlug) next.delete('category')
-    else next.set('category', categorySlug)
-    setSearchParams(next, { replace: true })
+    next.delete('category')
+    const queryString = next.toString()
+    if (!slug) {
+      navigate(queryString ? `/shop?${queryString}` : '/shop')
+      return
+    }
+    navigate(`${categoryShopHref(slug)}${queryString ? `?${queryString}` : ''}`)
   }
 
   const visibleProducts = useMemo(() => {
@@ -150,14 +168,22 @@ export default function ShopPage() {
   }, [activeChip, activeCategory, query, sort, products])
 
   const activeCategoryLabel =
-    categoryOptions.find((item) => item.slug === activeCategory)?.label || 'Shop All'
+    categoryOptions.find((item) => item.slug === activeCategory)?.label ||
+    activeCategory ||
+    'Shop All'
+
+  const canonicalPath = activeCategory ? categoryShopHref(activeCategory) : '/shop'
 
   return (
     <>
       <SeoHead
         title={`${activeCategory ? activeCategoryLabel : 'Shop All'} | My Rare Store`}
-        description="Browse rare finds, gifts, and unique products at My Rare Store."
-        canonical={`${typeof window !== 'undefined' ? window.location.origin : ''}/shop`}
+        description={
+          activeCategory
+            ? `Shop ${activeCategoryLabel} at My Rare Store.`
+            : 'Browse rare finds, gifts, and unique products at My Rare Store.'
+        }
+        canonical={`${typeof window !== 'undefined' ? window.location.origin : ''}${canonicalPath}`}
       />
       <SiteHeader />
 
@@ -167,7 +193,7 @@ export default function ShopPage() {
           <nav className="crumbs" aria-label="Breadcrumb">
             <Link to="/">Home</Link>
             <span>/</span>
-            <span>Shop</span>
+            <Link to="/shop">Shop</Link>
             {activeCategory ? (
               <>
                 <span>/</span>
@@ -251,11 +277,7 @@ export default function ShopPage() {
               <div className="shop-empty">
                 <h3>No rare finds here</h3>
                 <p>Try another filter or clear your query.</p>
-                <button
-                  type="button"
-                  className="btn-red"
-                  onClick={() => setSearchParams({}, { replace: true })}
-                >
+                <button type="button" className="btn-red" onClick={() => navigate('/shop')}>
                   Reset filters
                 </button>
               </div>

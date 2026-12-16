@@ -66,9 +66,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const variant = resolvedVariantId
         ? product?.variants?.find((item) => item.id === resolvedVariantId)
         : undefined
-      const label = variant
-        ? `${name}${variant.size || variant.color ? ` (${[variant.size, variant.color].filter(Boolean).join(' / ')})` : ''}`
-        : name
+      const attrLabel = variant
+        ? Object.values(variant.attributes ?? {}).filter(Boolean).join(' / ') ||
+          [variant.size, variant.color].filter(Boolean).join(' / ')
+        : ''
+      const label = variant && attrLabel ? `${name} (${attrLabel})` : name
       const meta = product
         ? {
             price: variant?.price ?? product.price,

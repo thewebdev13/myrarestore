@@ -17,6 +17,54 @@ function isStringArray(value, maxItems = 30) {
   )
 }
 
+function variantDisplayLabel(variant) {
+  if (variant?.attributes && typeof variant.attributes === 'object' && !Array.isArray(variant.attributes)) {
+    const values = Object.values(variant.attributes).filter(
+      (value) => typeof value === 'string' && value.trim(),
+    )
+    if (values.length > 0) return values.join(' / ')
+  }
+  return [variant?.size, variant?.color].filter(Boolean).join(' / ')
+}
+
+function validateAttributes(attributes) {
+  if (attributes === undefined) return null
+  if (!Array.isArray(attributes) || attributes.length > 20) {
+    return 'Attributes must be a list of up to 20 items.'
+  }
+  for (const attribute of attributes) {
+    if (!attribute || typeof attribute !== 'object' || Array.isArray(attribute)) {
+      return 'Each attribute must be an object.'
+    }
+    if (!isString(attribute.id, 80)) return 'Each attribute needs an id.'
+    if (!isString(attribute.name, 80)) return 'Each attribute needs a name.'
+    if (attribute.visible !== undefined && typeof attribute.visible !== 'boolean') {
+      return 'Attribute visible must be a boolean.'
+    }
+    if (attribute.variation !== undefined && typeof attribute.variation !== 'boolean') {
+      return 'Attribute variation must be a boolean.'
+    }
+    if (!Array.isArray(attribute.terms) || attribute.terms.length > 50) {
+      return 'Each attribute can have up to 50 terms.'
+    }
+    for (const term of attribute.terms) {
+      if (!term || typeof term !== 'object' || Array.isArray(term)) {
+        return 'Each attribute term must be an object.'
+      }
+      if (!isString(term.id, 80)) return 'Each attribute term needs an id.'
+      if (!isString(term.name, 80)) return 'Each attribute term needs a name.'
+      if (
+        term.colorHex !== undefined &&
+        term.colorHex !== '' &&
+        (typeof term.colorHex !== 'string' || !/^#[0-9a-f]{6}$/i.test(term.colorHex))
+      ) {
+        return 'Attribute term colour hex must be a six-digit hex value.'
+      }
+    }
+  }
+  return null
+}
+
 function validateVariants(variants) {
   if (variants === undefined) return null
   if (!Array.isArray(variants) || variants.length > 50) {
@@ -42,6 +90,22 @@ function validateVariants(variants) {
       (typeof variant.colorHex !== 'string' || !/^#[0-9a-f]{6}$/i.test(variant.colorHex))
     ) {
       return 'Variant colour hex must be a six-digit hex value.'
+    }
+    if (variant.attributes !== undefined) {
+      if (
+        !variant.attributes ||
+        typeof variant.attributes !== 'object' ||
+        Array.isArray(variant.attributes)
+      ) {
+        return 'Variant attributes must be an object map.'
+      }
+      const entries = Object.entries(variant.attributes)
+      if (entries.length > 20) return 'Variant attributes are limited to 20 keys.'
+      for (const [key, value] of entries) {
+        if (!isString(key, 80) || !isString(String(value), 80)) {
+          return 'Variant attribute keys and values must be short text.'
+        }
+      }
     }
     if (!Number.isFinite(variant.price) || variant.price <= 0) {
       return 'Each variant needs a positive price.'
@@ -129,7 +193,7 @@ function validateProduct(product) {
       return 'Category label is too long.'
     }
   }
-  if (!isString(product.description, 2000)) return 'Description is required.'
+  if (!isString(product.description, 20000)) return 'Description is required.'
   if (
     !Array.isArray(product.colors) ||
     product.colors.length > 20 ||
@@ -143,6 +207,8 @@ function validateProduct(product) {
   ) {
     return 'Colors must contain a name and a six-digit hex color.'
   }
+  const attributesError = validateAttributes(product.attributes)
+  if (attributesError) return attributesError
   const variantsError = validateVariants(product.variants)
   if (variantsError) return variantsError
   if (!isStringArray(product.details)) return 'Details must be a list of up to 30 strings.'
@@ -220,4 +286,9 @@ function toSeoSettings(row) {
   }
 }
 
-module.exports = { validateProduct, validateSeoSettings, toSeoSettings }
+module.exports = {
+  validateProduct,
+  validateSeoSettings,
+  toSeoSettings,
+  variantDisplayLabel,
+}

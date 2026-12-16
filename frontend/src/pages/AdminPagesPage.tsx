@@ -2,7 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch } from '../api'
 import MediaPicker from '../components/MediaPicker'
+import RichTextEditor from '../components/RichTextEditor'
 import '../styles/admin-manage.css'
+import '../styles/admin-editor-layout.css'
 
 type PageSection = {
   heading: string
@@ -28,7 +30,7 @@ type CmsPage = {
 type SectionDraft = {
   key: number
   heading: string
-  bodyText: string
+  bodyHtml: string
 }
 
 type PageDraft = {
@@ -86,7 +88,7 @@ function toDraft(page: CmsPage): PageDraft {
     sections: (page.sections ?? []).map((section) => ({
       key: nextSectionKey(),
       heading: section.heading,
-      bodyText: (section.body ?? []).join('\n'),
+      bodyHtml: (section.body ?? []).join('\n'),
     })),
     image: page.image ?? '',
     published: page.published,
@@ -174,7 +176,7 @@ export default function AdminPagesPage() {
   const addSection = () => {
     setDraft((current) => ({
       ...current,
-      sections: [...current.sections, { key: nextSectionKey(), heading: '', bodyText: '' }],
+      sections: [...current.sections, { key: nextSectionKey(), heading: '', bodyHtml: '' }],
     }))
   }
 
@@ -214,10 +216,7 @@ export default function AdminPagesPage() {
             contentHtml: draft.contentHtml,
             sections: draft.sections.map((section) => ({
               heading: section.heading.trim(),
-              body: section.bodyText
-                .split('\n')
-                .map((line) => line.trim())
-                .filter(Boolean),
+              body: section.bodyHtml.trim() ? [section.bodyHtml.trim()] : [],
             })),
             image: draft.image,
             published: draft.published,
@@ -291,196 +290,199 @@ export default function AdminPagesPage() {
         {error && <div className="admin-alert" role="alert">{error}</div>}
         {notice && <div className="admin-success" role="status">{notice}</div>}
 
-        <form className="dashboard-home-form admin-split-main" onSubmit={save}>
-          <article className="dashboard-card">
-            <div className="dashboard-card-heading">
-              <div>
-                <span className="dashboard-eyebrow">CONTENT</span>
-                <h2>Page details</h2>
-              </div>
-            </div>
-            <div className="dashboard-field-grid">
-              <label>
-                Title
+        <form className="dashboard-home-form" onSubmit={save}>
+          <div className="wp-editor-layout">
+            <div className="wp-editor-main">
+              <div className="wp-panel">
                 <input
+                  className="wp-title-input"
                   required
                   maxLength={200}
                   value={draft.title}
+                  placeholder="Add title"
                   onChange={(event) => changeTitle(event.target.value)}
                 />
-              </label>
-              <label>
-                Slug
-                <input
-                  required
-                  maxLength={120}
-                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                  title="Lowercase letters, numbers, and hyphens"
-                  value={draft.slug}
-                  onChange={(event) => {
-                    setSlugTouched(true)
-                    update('slug', event.target.value)
-                  }}
+                <label className="wp-side-field">
+                  Summary
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={draft.summary}
+                    onChange={(event) => update('summary', event.target.value)}
+                  />
+                </label>
+                <RichTextEditor
+                  label="Page content"
+                  value={draft.contentHtml}
+                  onChange={(contentHtml) => update('contentHtml', contentHtml)}
+                  placeholder="Write the main page content…"
+                  minHeight={280}
                 />
-              </label>
-              <label>
-                Eyebrow
-                <input
-                  maxLength={80}
-                  value={draft.eyebrow}
-                  placeholder="e.g. Legal, Support"
-                  onChange={(event) => update('eyebrow', event.target.value)}
-                />
-              </label>
-              <label className="settings-checkbox">
-                <input
-                  type="checkbox"
-                  checked={draft.published}
-                  onChange={(event) => update('published', event.target.checked)}
-                />
-                Published
-              </label>
-            </div>
-            <label>
-              Summary
-              <textarea
-                rows={2}
-                maxLength={500}
-                value={draft.summary}
-                onChange={(event) => update('summary', event.target.value)}
-              />
-            </label>
-            <label>
-              Content (HTML)
-              <textarea
-                rows={12}
-                className="admin-code-input"
-                value={draft.contentHtml}
-                placeholder="<h2>Heading</h2><p>Paragraph…</p>"
-                onChange={(event) => update('contentHtml', event.target.value)}
-              />
-            </label>
-            <div className="admin-media-field">
-              <MediaPicker
-                label="Page image"
-                value={draft.image}
-                onChange={(url) => setDraft((current) => ({ ...current, image: url }))}
-              />
-            </div>
-          </article>
-
-          <article className="dashboard-card">
-            <div className="dashboard-card-heading">
-              <div>
-                <span className="dashboard-eyebrow">SECTIONS</span>
-                <h2>Content sections <span className="admin-count">{draft.sections.length}</span></h2>
-                <p>Each section has a heading and one paragraph per line.</p>
               </div>
-              <button type="button" className="admin-secondary-button" onClick={addSection}>
-                Add section
-              </button>
-            </div>
-            {draft.sections.length === 0 ? (
-              <p className="admin-empty">No sections yet.</p>
-            ) : (
-              <div className="admin-section-editor">
-                {draft.sections.map((section, index) => (
-                  <div key={section.key} className="admin-section-block">
-                    <div className="admin-section-block-head">
-                      <strong>Section {index + 1}</strong>
-                      <div className="admin-table-actions">
-                        <button
-                          type="button"
-                          className="admin-text-button"
-                          disabled={index === 0}
-                          onClick={() => moveSection(index, -1)}
-                        >
-                          Up
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-text-button"
-                          disabled={index === draft.sections.length - 1}
-                          onClick={() => moveSection(index, 1)}
-                        >
-                          Down
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-delete-button"
-                          onClick={() => removeSection(section.key)}
-                        >
-                          Remove
-                        </button>
+
+              <div className="wp-panel">
+                <div className="admin-heading-row" style={{ marginBottom: 12 }}>
+                  <h3 className="wp-panel-title" style={{ margin: 0, border: 0, padding: 0 }}>
+                    Content sections
+                  </h3>
+                  <button type="button" className="admin-secondary-button" onClick={addSection}>
+                    Add section
+                  </button>
+                </div>
+                <p className="editor-help" style={{ marginTop: 0 }}>
+                  Optional blocks shown under the main content on the live page.
+                </p>
+                {draft.sections.length === 0 ? (
+                  <p className="admin-empty">No sections yet. Add one for FAQ-style blocks.</p>
+                ) : (
+                  <div className="admin-section-editor">
+                    {draft.sections.map((section, index) => (
+                      <div key={section.key} className="admin-section-block">
+                        <div className="admin-section-block-head">
+                          <strong>Section {index + 1}</strong>
+                          <div className="admin-table-actions">
+                            <button
+                              type="button"
+                              className="admin-text-button"
+                              disabled={index === 0}
+                              onClick={() => moveSection(index, -1)}
+                            >
+                              Up
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-text-button"
+                              disabled={index === draft.sections.length - 1}
+                              onClick={() => moveSection(index, 1)}
+                            >
+                              Down
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-delete-button"
+                              onClick={() => removeSection(section.key)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                        <label className="wp-side-field">
+                          Heading
+                          <input
+                            required
+                            maxLength={200}
+                            value={section.heading}
+                            onChange={(event) =>
+                              updateSection(section.key, { heading: event.target.value })
+                            }
+                          />
+                        </label>
+                        <RichTextEditor
+                          label="Section content"
+                          value={section.bodyHtml}
+                          onChange={(bodyHtml) => updateSection(section.key, { bodyHtml })}
+                          placeholder="Write this section…"
+                          minHeight={140}
+                        />
                       </div>
-                    </div>
-                    <label>
-                      Heading
-                      <input
-                        required
-                        maxLength={200}
-                        value={section.heading}
-                        onChange={(event) => updateSection(section.key, { heading: event.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Body (one paragraph per line)
-                      <textarea
-                        rows={4}
-                        value={section.bodyText}
-                        onChange={(event) => updateSection(section.key, { bodyText: event.target.value })}
-                      />
-                    </label>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
-          </article>
-
-          <article className="dashboard-card">
-            <div className="dashboard-card-heading">
-              <div>
-                <span className="dashboard-eyebrow">SEO</span>
-                <h2>Search appearance</h2>
+                )}
               </div>
             </div>
-            <div className="dashboard-field-grid">
-              <label>
-                SEO title
-                <input
-                  maxLength={120}
-                  value={draft.seoTitle}
-                  onChange={(event) => update('seoTitle', event.target.value)}
-                />
-              </label>
-              <label>
-                SEO keywords
-                <input
-                  maxLength={300}
-                  value={draft.seoKeywords}
-                  placeholder="comma, separated, keywords"
-                  onChange={(event) => update('seoKeywords', event.target.value)}
-                />
-              </label>
-            </div>
-            <label>
-              SEO description
-              <textarea
-                rows={3}
-                maxLength={320}
-                value={draft.seoDescription}
-                onChange={(event) => update('seoDescription', event.target.value)}
-              />
-            </label>
-          </article>
 
-          <div className="dashboard-form-actions">
-            <button type="submit" className="admin-primary-button" disabled={saving}>
-              {saving ? 'Saving…' : editingId === null ? 'Create page' : 'Save page'}
-            </button>
-            <button type="button" className="admin-secondary-button" onClick={backToList}>
-              Cancel
-            </button>
+            <aside className="wp-editor-sidebar">
+              <div className="wp-panel">
+                <h3 className="wp-panel-title">Publish</h3>
+                <div className="wp-status-row">
+                  <span>Status</span>
+                  <strong>{draft.published ? 'Published' : 'Draft'}</strong>
+                </div>
+                <label className="settings-checkbox" style={{ marginBottom: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={draft.published}
+                    onChange={(event) => update('published', event.target.checked)}
+                  />
+                  Published
+                </label>
+                <div className="wp-sidebar-actions">
+                  <button type="submit" className="admin-primary-button" disabled={saving}>
+                    {saving ? 'Saving…' : editingId === null ? 'Publish' : 'Update'}
+                  </button>
+                  <button type="button" className="admin-secondary-button" onClick={backToList}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+
+              <div className="wp-panel">
+                <h3 className="wp-panel-title">Page</h3>
+                <label className="wp-side-field">
+                  Slug / permalink
+                  <input
+                    required
+                    maxLength={120}
+                    pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                    title="Lowercase letters, numbers, and hyphens"
+                    value={draft.slug}
+                    onChange={(event) => {
+                      setSlugTouched(true)
+                      update('slug', event.target.value)
+                    }}
+                  />
+                </label>
+                <p className="editor-help">Live URL: /page/{draft.slug || '…'}</p>
+                <label className="wp-side-field">
+                  Eyebrow
+                  <input
+                    maxLength={80}
+                    value={draft.eyebrow}
+                    placeholder="e.g. Legal, Support"
+                    onChange={(event) => update('eyebrow', event.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="wp-panel">
+                <h3 className="wp-panel-title">Featured image</h3>
+                <MediaPicker
+                  label="Page image"
+                  value={draft.image}
+                  onChange={(url) => setDraft((current) => ({ ...current, image: url }))}
+                />
+              </div>
+
+              <div className="wp-panel">
+                <h3 className="wp-panel-title">SEO</h3>
+                <label className="wp-side-field">
+                  SEO title
+                  <input
+                    maxLength={120}
+                    value={draft.seoTitle}
+                    onChange={(event) => update('seoTitle', event.target.value)}
+                  />
+                </label>
+                <label className="wp-side-field">
+                  SEO description
+                  <textarea
+                    rows={3}
+                    maxLength={320}
+                    value={draft.seoDescription}
+                    onChange={(event) => update('seoDescription', event.target.value)}
+                  />
+                </label>
+                <label className="wp-side-field">
+                  Keywords
+                  <input
+                    maxLength={300}
+                    value={draft.seoKeywords}
+                    placeholder="comma, separated"
+                    onChange={(event) => update('seoKeywords', event.target.value)}
+                  />
+                </label>
+              </div>
+            </aside>
           </div>
         </form>
       </section>

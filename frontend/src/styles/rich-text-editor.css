@@ -1,0 +1,121 @@
+.rte-field {
+  display: grid;
+  gap: 7px;
+}
+
+.rte-label {
+  color: #39363a;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.rte-shell {
+  overflow: hidden;
+  border: 1px solid #ddd8d3;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.rte-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid #ece7e1;
+  background: #f7f5f2;
+}
+
+.rte-btn {
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #333;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rte-btn:hover:not(:disabled) {
+  border-color: #ddd8d3;
+  background: #fff;
+}
+
+.rte-btn.is-active {
+  border-color: #e2b8b8;
+  color: #a51d24;
+  background: #fff5f5;
+}
+
+.rte-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rte-sep {
+  width: 1px;
+  margin: 4px 4px;
+  background: #e2ddd6;
+}
+
+.rte-shell .ProseMirror {
+  min-height: 180px;
+  padding: 14px 16px;
+  outline: none;
+  color: #191719;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.rte-shell .ProseMirror p {
+  margin: 0 0 0.75em;
+}
+
+.rte-shell .ProseMirror h2,
+.rte-shell .ProseMirror h3 {
+  margin: 0.9em 0 0.45em;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.rte-shell .ProseMirror ul,
+.rte-shell .ProseMirror ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.35em;
+}
+
+.rte-shell .ProseMirror a {
+  color: #a51d24;
+  text-decoration: underline;
+}
+
+.rte-shell .ProseMirror p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
+  color: #9a9590;
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+
+.rich-text-content h2,
+.rich-text-content h3 {
+  margin: 1em 0 0.4em;
+  line-height: 1.25;
+}
+
+.rich-text-content p {
+  margin: 0 0 0.85em;
+  line-height: 1.6;
+}
+
+.rich-text-content ul,
+.rich-text-content ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.35em;
+}
+
+.rich-text-content a {
+  color: #a51d24;
+  text-decoration: underline;
+}

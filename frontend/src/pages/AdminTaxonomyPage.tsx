@@ -1,7 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { apiFetch, apiResourceUrl } from '../api'
 import MediaPicker from '../components/MediaPicker'
+import RichTextEditor from '../components/RichTextEditor'
+import { categoryShopHref } from '../lib/shopPaths'
+import { descendantIds, flattenTaxonomyTree } from '../lib/taxonomyTree'
 import '../styles/admin-manage.css'
+import '../styles/admin-editor-layout.css'
 
 type Section = 'categories' | 'tags'
 
@@ -12,8 +17,10 @@ type TaxonomyItem = {
   label?: string
   description?: string
   image?: string
+  parentId?: number | null
   sortOrder: number
   active: boolean
+  productCount?: number
 }
 
 type Draft = {
@@ -22,6 +29,7 @@ type Draft = {
   label: string
   description: string
   image: string
+  parentId: number | null
   sortOrder: number
   active: boolean
 }
@@ -32,6 +40,7 @@ const EMPTY_DRAFT: Draft = {
   label: '',
   description: '',
   image: '',
+  parentId: null,
   sortOrder: 0,
   active: true,
 }
@@ -45,6 +54,8 @@ function slugify(value: string) {
   return value
     .toLowerCase()
     .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -109,6 +120,12 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
     }))
   }
 
+  const treeItems = useMemo(() => flattenTaxonomyTree(items), [items])
+  const blockedParentIds = useMemo(
+    () => (editingId == null ? new Set<number>() : descendantIds(items, editingId)),
+    [editingId, items],
+  )
+
   const edit = (item: TaxonomyItem) => {
     setEditingId(item.id)
     setSlugTouched(true)
@@ -119,6 +136,7 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
       label: item.label ?? item.name,
       description: item.description ?? '',
       image: item.image ?? '',
+      parentId: item.parentId ?? null,
       sortOrder: item.sortOrder,
       active: item.active,
     })
@@ -139,12 +157,14 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
           label: draft.label.trim() || draft.name.trim(),
           description: draft.description.trim(),
           image: draft.image,
+          parentId: draft.parentId,
           sortOrder,
           active: draft.active,
         }
       : {
           slug: draft.slug.trim(),
           name: draft.name.trim(),
+          parentId: draft.parentId,
           sortOrder,
           active: draft.active,
         }
@@ -198,8 +218,8 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
           <h2>{isCategories ? 'Categories' : 'Tags'}</h2>
           <p>
             {isCategories
-              ? 'Organize products into storefront categories.'
-              : 'Create tags used to group and filter products.'}
+              ? 'Organize products into a parent/child category hierarchy.'
+              : 'Create tags with optional parent/child hierarchy for filters.'}
           </p>
         </div>
         {editingId !== null && (
@@ -267,6 +287,30 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
                   </label>
                 )}
                 <label>
+                  Parent
+                  <select
+                    value={draft.parentId ?? ''}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        parentId: event.target.value ? Number(event.target.value) : null,
+                      })
+                    }
+                  >
+                    <option value="">— None (top level) —</option>
+                    {treeItems
+                      .filter(
+                        (item) =>
+                          item.id !== editingId && !blockedParentIds.has(item.id),
+                      )
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {'—'.repeat(item.depth)} {item.label || item.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
                   Sort order
                   <input
                     type="number"
@@ -291,15 +335,13 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
 
               {isCategories && (
                 <>
-                  <label>
-                    Description
-                    <textarea
-                      rows={3}
-                      maxLength={500}
-                      value={draft.description}
-                      onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                    />
-                  </label>
+                  <RichTextEditor
+                    label="Description"
+                    value={draft.description}
+                    onChange={(description) => setDraft({ ...draft, description })}
+                    placeholder="Optional category description…"
+                    minHeight={120}
+                  />
                   <div className="admin-media-field">
                     <MediaPicker
                       label="Category image"
@@ -341,13 +383,14 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
                     <tr>
                       <th>{singularTitle}</th>
                       <th>Slug</th>
+                      <th>Products</th>
                       <th>Order</th>
                       <th>Status</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {items.map((item) => (
+                    {treeItems.map((item) => (
                       <tr key={item.id}>
                         <td>
                           <div className="admin-table-cell-stack">
@@ -355,7 +398,14 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
                               <img className="admin-image-thumb" src={apiResourceUrl(item.image)} alt="" />
                             )}
                             <div>
-                              <strong>{item.name}</strong>
+                              <strong className="taxonomy-tree-name">
+                                {item.depth > 0 ? (
+                                  <span className="taxonomy-tree-indent" aria-hidden="true">
+                                    {'└'.padStart(item.depth, '·')}
+                                  </span>
+                                ) : null}
+                                {item.name}
+                              </strong>
                               {isCategories && item.label && item.label !== item.name && (
                                 <small>{item.label}</small>
                               )}
@@ -363,6 +413,14 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
                           </div>
                         </td>
                         <td><code>{item.slug}</code></td>
+                        <td>
+                          <span className="admin-count-cell">
+                            {item.productCount ?? 0}
+                            <small>
+                              {(item.productCount ?? 0) === 1 ? 'product' : 'products'}
+                            </small>
+                          </span>
+                        </td>
                         <td>{item.sortOrder}</td>
                         <td>
                           <span className={`admin-status-pill${item.active ? '' : ' off'}`}>
@@ -371,6 +429,25 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
                         </td>
                         <td>
                           <div className="admin-table-actions">
+                            {isCategories ? (
+                              <Link
+                                to={categoryShopHref(item.slug)}
+                                className="admin-text-button"
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                View
+                              </Link>
+                            ) : (
+                              <Link
+                                to={`/shop?filter=${encodeURIComponent(item.name)}`}
+                                className="admin-text-button"
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                View
+                              </Link>
+                            )}
                             <button type="button" className="admin-text-button" onClick={() => edit(item)}>
                               Edit
                             </button>

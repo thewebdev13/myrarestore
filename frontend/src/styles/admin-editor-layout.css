@@ -1,0 +1,354 @@
+.wp-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  gap: 20px;
+  align-items: start;
+}
+
+.wp-editor-main,
+.wp-editor-sidebar {
+  display: grid;
+  gap: 16px;
+}
+
+.wp-editor-sidebar {
+  position: sticky;
+  top: 88px;
+}
+
+.wp-panel {
+  padding: 16px;
+  border: 1px solid #e6e9f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(20 20 30 / 4%);
+}
+
+.wp-panel-title {
+  margin: 0 0 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef0f4;
+  color: #2a2a33;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.wp-panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef0f4;
+}
+
+.wp-panel-toolbar .wp-panel-title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wp-panel-toolbar .admin-secondary-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.wp-panel-help {
+  margin: 0 0 14px;
+}
+
+.wp-title-input {
+  width: 100%;
+  min-height: 52px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid #ddd8d3;
+  border-radius: 10px;
+  color: #171717;
+  background: #fff;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.wp-title-input:focus {
+  border-color: #c32128;
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(195 33 40 / 12%);
+}
+
+.wp-sidebar-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.wp-sidebar-actions .admin-primary-button,
+.wp-sidebar-actions .admin-secondary-button {
+  width: 100%;
+}
+
+.wp-side-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 750;
+  color: #44444c;
+}
+
+.wp-side-field:last-child {
+  margin-bottom: 0;
+}
+
+.wp-side-field input,
+.wp-side-field textarea,
+.wp-side-field select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #ddd8d3;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.wp-side-field textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.wp-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wp-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.attribute-editor-list {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.attribute-editor-card {
+  overflow: hidden;
+  border: 1px solid #e0e2e8;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.attribute-editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #eef0f4;
+  background: #f7f8fa;
+}
+
+.attribute-editor-toolbar strong {
+  min-width: 0;
+  overflow: hidden;
+  color: #2a2a33;
+  font-size: 13px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attribute-editor-toolbar .admin-delete-button {
+  flex-shrink: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.attribute-editor-body {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.product-editor-form .attribute-editor-card label.attribute-field,
+.attribute-editor-card label.attribute-field {
+  display: grid !important;
+  gap: 6px !important;
+  width: 100%;
+  margin: 0;
+  color: #44444c;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.attribute-field-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.attribute-field-label em {
+  color: #8a8a93;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.product-editor-form .attribute-editor-card .attribute-field input,
+.product-editor-form .attribute-editor-card .attribute-field textarea {
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #ddd8d3;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.product-editor-form .attribute-editor-card .attribute-field textarea {
+  min-height: 84px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.attribute-editor-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.product-editor-form .attribute-editor-flags label.settings-checkbox {
+  min-height: 0;
+  padding: 0;
+}
+
+.attribute-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.variant-attr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.variant-attr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #e0e2e8;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.variant-attr-chip em {
+  color: #73737c;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.wp-checklist {
+  max-height: 220px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid #e6e9f0;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+
+.product-editor-form .wp-checklist-item,
+.wp-checklist-item {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #2a2a33;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.wp-checklist-item:hover {
+  background: rgb(195 33 40 / 6%);
+}
+
+.wp-checklist-item.is-checked {
+  color: #8f1a20;
+  background: rgb(195 33 40 / 8%);
+}
+
+.product-editor-form .wp-checklist-item input[type='checkbox'],
+.wp-checklist-item input[type='checkbox'] {
+  position: static !important;
+  width: 15px !important;
+  min-width: 15px !important;
+  height: 15px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  clip: auto !important;
+  border: 0 !important;
+  accent-color: #c32128;
+  flex-shrink: 0;
+}
+
+.wp-checklist-item span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wp-checklist-depth {
+  color: #9a9aa3;
+  font-size: 11px;
+}
+
+.taxonomy-tree-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.taxonomy-tree-indent {
+  color: #9a9aa3;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 980px) {
+  .wp-editor-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .wp-editor-sidebar {
+    position: static;
+  }
+}

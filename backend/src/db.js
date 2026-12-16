@@ -66,6 +66,7 @@ async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS shipping_height_cm NUMERIC(8, 2) NOT NULL DEFAULT 10,
       ADD COLUMN IF NOT EXISTS gallery TEXT[] NOT NULL DEFAULT '{}',
       ADD COLUMN IF NOT EXISTS variants JSONB NOT NULL DEFAULT '[]',
+      ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '[]',
       ADD COLUMN IF NOT EXISTS seo_title TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS seo_description TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS seo_keywords TEXT NOT NULL DEFAULT '',
@@ -344,6 +345,7 @@ async function initializeDatabase() {
       label TEXT NOT NULL DEFAULT '',
       description TEXT NOT NULL DEFAULT '',
       image TEXT NOT NULL DEFAULT '',
+      parent_id BIGINT REFERENCES categories(id) ON DELETE SET NULL,
       sort_order INTEGER NOT NULL DEFAULT 0,
       active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -352,15 +354,26 @@ async function initializeDatabase() {
   `)
 
   await pool.query(`
+    ALTER TABLE categories
+      ADD COLUMN IF NOT EXISTS parent_id BIGINT REFERENCES categories(id) ON DELETE SET NULL
+  `)
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS tags (
       id BIGSERIAL PRIMARY KEY,
       slug TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
+      parent_id BIGINT REFERENCES tags(id) ON DELETE SET NULL,
       sort_order INTEGER NOT NULL DEFAULT 0,
       active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `)
+
+  await pool.query(`
+    ALTER TABLE tags
+      ADD COLUMN IF NOT EXISTS parent_id BIGINT REFERENCES tags(id) ON DELETE SET NULL
   `)
 
   await pool.query(`
@@ -507,6 +520,7 @@ function toProduct(row) {
     categories: Array.isArray(row.categories) ? row.categories : [],
     description: row.description,
     colors: row.colors,
+    attributes: Array.isArray(row.attributes) ? row.attributes : [],
     variants: Array.isArray(row.variants) ? row.variants : [],
     details: row.details,
     shipping: row.shipping,

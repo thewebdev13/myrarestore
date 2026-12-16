@@ -175,7 +175,7 @@ function LinkTargetFields({
           value={href}
           onChange={(event) => onChange({ href: event.target.value })}
           maxLength={500}
-          placeholder="/shop?category=drinkware"
+          placeholder="/category/drinkware"
         />
       </label>
       {showActive ? (
@@ -190,8 +190,8 @@ function LinkTargetFields({
       ) : null}
       {actions ? <div className="site-settings-row-actions">{actions}</div> : null}
       <p className="editor-help site-settings-link-help">
-        Prefer a product category for nav links (opens the shop filtered to that category). Avoid
-        anchors like <code>/#categories</code>.
+        Prefer a product category permalink like <code>/category/drinkware</code>. Avoid anchors
+        like <code>/#categories</code>.
       </p>
     </div>
   )

@@ -10,9 +10,16 @@ import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { discountPct, formatInr } from '../data/home'
 import { getMaxPurchaseQty, isInStock, stockLabel } from '../lib/inventory'
+import {
+  findVariantIndex,
+  isColorAttribute,
+  variationAttributes,
+  variantDisplayLabel,
+} from '../lib/productAttributes'
 import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
 import '../styles/product.css'
+import '../styles/rich-text-editor.css'
 
 export default function ProductPage() {
   const { slug = '' } = useParams()
@@ -30,16 +37,50 @@ export default function ProductPage() {
   const [qty, setQty] = useState(1)
   const [color, setColor] = useState(0)
   const [variantIndex, setVariantIndex] = useState(0)
+  const [selectedAttrs, setSelectedAttrs] = useState<Record<string, string>>({})
   const [galleryIndex, setGalleryIndex] = useState(0)
   const [openPanel, setOpenPanel] = useState<'details' | 'shipping'>('details')
 
   const variants = product?.variants ?? []
+  const varAttrs = variationAttributes(product?.attributes ?? [])
+  const useAttributePicker =
+    varAttrs.length > 0 && variants.some((variant) => variant.attributes && Object.keys(variant.attributes).length > 0)
   const selectedVariant = variants[variantIndex]
   const maxQty = getMaxPurchaseQty(product, selectedVariant?.id)
 
   useEffect(() => {
     setQty(1)
+    setVariantIndex(0)
+    setGalleryIndex(0)
+    if (product?.variants?.[0]?.attributes) {
+      setSelectedAttrs({ ...product.variants[0].attributes })
+    } else {
+      setSelectedAttrs({})
+    }
+  }, [product?.slug])
+
+  useEffect(() => {
+    setQty(1)
   }, [variantIndex, product?.slug])
+
+  useEffect(() => {
+    if (!useAttributePicker) return
+    const index = findVariantIndex(variants, selectedAttrs)
+    if (index >= 0 && index !== variantIndex) {
+      setVariantIndex(index)
+      const matched = variants[index]
+      if (matched?.image) {
+        const gallery = [
+          product?.image,
+          ...(product?.gallery ?? []),
+          matched.image,
+        ].filter(Boolean) as string[]
+        const unique = gallery.filter((image, i, list) => list.indexOf(image) === i)
+        const imgIndex = unique.indexOf(matched.image)
+        if (imgIndex >= 0) setGalleryIndex(imgIndex)
+      }
+    }
+  }, [selectedAttrs, useAttributePicker, variants, variantIndex, product?.image, product?.gallery])
 
   useEffect(() => {
     if (maxQty !== null && qty > maxQty) setQty(Math.max(1, maxQty))
@@ -140,7 +181,14 @@ export default function ProductPage() {
           <div className="pdp-info">
             <div className="pdp-cat">{product.categoryLabel}</div>
             <h1>{product.name}</h1>
-            <p className="pdp-desc">{product.description}</p>
+            {/<\/?[a-z][\s\S]*>/i.test(product.description) ? (
+              <div
+                className="pdp-desc rich-text-content"
+                dangerouslySetInnerHTML={{ __html: product.description }}
+              />
+            ) : (
+              <p className="pdp-desc">{product.description}</p>
+            )}
 
             <div className="pdp-price">
               <b>{formatInr(price)}</b>
@@ -148,14 +196,51 @@ export default function ProductPage() {
               <em>-{off}%</em>
             </div>
 
-            {variants.length > 0 ? (
+            {useAttributePicker ? (
+              varAttrs.map((attribute) => (
+                <div className="pdp-field" key={attribute.id}>
+                  <span className="pdp-label">{attribute.name}</span>
+                  <div className="variant-options">
+                    {attribute.terms.map((term) => {
+                      const active = selectedAttrs[attribute.name] === term.name
+                      const probe = { ...selectedAttrs, [attribute.name]: term.name }
+                      const matchIndex = findVariantIndex(variants, probe)
+                      const match = matchIndex >= 0 ? variants[matchIndex] : undefined
+                      const optionInStock = match ? isInStock(product, match.id) : false
+                      const swatch =
+                        term.colorHex ||
+                        (isColorAttribute(attribute.name) ? match?.colorHex : undefined)
+                      return (
+                        <button
+                          key={term.id}
+                          type="button"
+                          className={`variant-chip${active ? ' on' : ''}${
+                            optionInStock ? '' : ' sold-out'
+                          }`}
+                          onClick={() =>
+                            setSelectedAttrs((current) => ({
+                              ...current,
+                              [attribute.name]: term.name,
+                            }))
+                          }
+                        >
+                          {swatch ? (
+                            <i style={{ background: swatch }} aria-hidden="true" />
+                          ) : null}
+                          <span>{term.name}</span>
+                          {match ? <small>{formatInr(match.price)}</small> : null}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))
+            ) : variants.length > 0 ? (
               <div className="pdp-field">
                 <span className="pdp-label">Options</span>
                 <div className="variant-options">
                   {variants.map((variant, index) => {
-                    const label = [variant.size, variant.color].filter(Boolean).join(' · ') ||
-                      variant.sku ||
-                      `Option ${index + 1}`
+                    const label = variantDisplayLabel(variant, index)
                     const optionInStock = isInStock(product, variant.id)
                     return (
                       <button
@@ -202,6 +287,17 @@ export default function ProductPage() {
                 </div>
               )
             )}
+
+            {product.attributes
+              ?.filter((attribute) => attribute.visible !== false && !attribute.variation)
+              .map((attribute) => (
+                <div className="pdp-field" key={`visible-${attribute.id}`}>
+                  <span className="pdp-label">{attribute.name}</span>
+                  <p className="pdp-attr-terms">
+                    {attribute.terms.map((term) => term.name).join(', ')}
+                  </p>
+                </div>
+              ))}
 
             {availabilityText ? (
               <p className={`pdp-stock${available ? '' : ' out'}`}>{availabilityText}</p>

@@ -78,6 +78,15 @@
   color: #a51d24;
   font-size: 14px;
   font-weight: 700;
+  text-decoration: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+a.admin-text-button:hover {
+  text-decoration: underline;
 }
 
 .admin-warning,
@@ -889,6 +898,26 @@ label.settings-checkbox input[type='radio'] {
   align-items: center;
 }
 
+.variant-section {
+  display: grid;
+  gap: 10px;
+}
+
+.variant-section + .variant-section {
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid #ececf0;
+}
+
+.variant-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b6b76;
+}
+
 .variant-card-body {
   display: grid;
   gap: 14px;
@@ -904,6 +933,15 @@ label.settings-checkbox input[type='radio'] {
   align-items: end;
 }
 
+.variant-row-basics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 520px;
+}
+
+.variant-row-pricing {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .variant-row label {
   display: grid;
   gap: 5px;
@@ -915,10 +953,12 @@ label.settings-checkbox input[type='radio'] {
 .variant-row .variant-backorder {
   min-height: 38px;
   align-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .variant-color-field {
-  grid-column: 1 / -1;
   display: grid;
   gap: 10px;
   padding: 12px;
@@ -927,16 +967,19 @@ label.settings-checkbox input[type='radio'] {
   background: #fafafc;
 }
 
-.variant-color-label {
-  font-size: 12px;
-  font-weight: 800;
-  color: #33333c;
-}
-
 .variant-color-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(160px, 220px);
+  grid-template-columns: minmax(0, 1.4fr) minmax(180px, 240px);
   gap: 12px;
+  align-items: end;
+}
+
+.variant-color-controls label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #44444c;
 }
 
 .variant-hex-input {
@@ -1084,7 +1127,9 @@ label.product-chip.on {
 }
 
 @media (max-width: 900px) {
-  .variant-color-controls {
+  .variant-color-controls,
+  .variant-row-basics,
+  .variant-row-pricing {
     grid-template-columns: 1fr;
   }
 
