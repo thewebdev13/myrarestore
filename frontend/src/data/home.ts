@@ -42,7 +42,6 @@ export type Product = {
 }
 
 export const navLinks = [
-  { label: 'Discover', href: '/#categories' },
   { label: 'Shop All', href: '/shop' },
   { label: 'New Drops', href: '/shop?filter=New+Arrivals' },
   { label: 'Gifts', href: '/shop?filter=Gifts' },
@@ -65,7 +64,7 @@ export const heroSlides = [
     emphasis: 'here.',
     text: "A curated collection of rare, fun and unique finds you won't get everywhere.",
     cta: 'Shop Now →',
-    href: '#trending',
+    href: '/shop',
     note: 'Exclusive\nDesigns ↙',
   },
   {
@@ -77,7 +76,7 @@ export const heroSlides = [
     emphasis: 'universe',
     text: 'Astronaut lamps, galaxy projectors and cosmic desk toys that feel out of this world.',
     cta: 'Explore Collection →',
-    href: '#trending',
+    href: '/shop',
     note: 'Cosmic\nFinds ↙',
   },
   {
@@ -89,7 +88,7 @@ export const heroSlides = [
     emphasis: 'lucky?',
     text: "Can't decide? Let the universe pick something unexpected for you.",
     cta: 'Try a Mystery Box →',
-    href: '#trending',
+    href: '/shop',
     note: 'Surprise\nInside ↙',
   },
 ]

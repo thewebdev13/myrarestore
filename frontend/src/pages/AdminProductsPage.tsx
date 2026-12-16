@@ -4,6 +4,7 @@ import { apiFetch, apiResourceUrl } from '../api'
 import MediaPicker from '../components/MediaPicker'
 import { products as starterProducts, type Product, type ProductVariant } from '../data/home'
 import { useProductCatalog } from '../context/ProductCatalogContext'
+import { COLOR_PRESETS, normalizeHex } from '../lib/colorPresets'
 import '../styles/admin.css'
 
 const EMPTY_VARIANT = (): ProductVariant => ({
@@ -721,24 +722,91 @@ export default function AdminProductsPage({
                             }
                           />
                         </label>
-                        <label>
-                          Colour
-                          <input
-                            value={variant.color ?? ''}
-                            onChange={(event) =>
-                              updateVariant(index, { color: event.target.value })
-                            }
-                          />
-                        </label>
-                        <label>
-                          Hex
-                          <input
-                            value={variant.colorHex ?? '#000000'}
-                            onChange={(event) =>
-                              updateVariant(index, { colorHex: event.target.value })
-                            }
-                          />
-                        </label>
+                        <div className="variant-color-field">
+                          <span className="variant-color-label">Colour</span>
+                          <div className="variant-color-controls">
+                            <label>
+                              Name
+                              <input
+                                value={variant.color ?? ''}
+                                onChange={(event) =>
+                                  updateVariant(index, { color: event.target.value })
+                                }
+                                placeholder="e.g. Midnight Blue"
+                              />
+                            </label>
+                            <label>
+                              Hex
+                              <span className="variant-hex-input">
+                                <input
+                                  type="color"
+                                  className="variant-color-swatch-input"
+                                  value={
+                                    /^#[0-9A-Fa-f]{6}$/.test(variant.colorHex || '')
+                                      ? variant.colorHex!
+                                      : '#000000'
+                                  }
+                                  onChange={(event) => {
+                                    const hex = normalizeHex(event.target.value)
+                                    const preset = COLOR_PRESETS.find(
+                                      (item) => item.hex.toUpperCase() === hex,
+                                    )
+                                    updateVariant(index, {
+                                      colorHex: hex,
+                                      ...(preset && !variant.color
+                                        ? { color: preset.name }
+                                        : {}),
+                                    })
+                                  }}
+                                  aria-label="Pick colour"
+                                />
+                                <input
+                                  value={variant.colorHex ?? ''}
+                                  onChange={(event) =>
+                                    updateVariant(index, {
+                                      colorHex: normalizeHex(event.target.value) || event.target.value,
+                                    })
+                                  }
+                                  onBlur={(event) =>
+                                    updateVariant(index, {
+                                      colorHex: normalizeHex(event.target.value) || '#000000',
+                                    })
+                                  }
+                                  placeholder="#000000"
+                                  maxLength={7}
+                                />
+                              </span>
+                            </label>
+                          </div>
+                          <div className="variant-color-presets" role="listbox" aria-label="Colour options">
+                            {COLOR_PRESETS.map((preset) => {
+                              const selected =
+                                normalizeHex(variant.colorHex || '') === preset.hex.toUpperCase()
+                              return (
+                                <button
+                                  key={preset.hex}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={selected}
+                                  title={`${preset.name} (${preset.hex})`}
+                                  className={`variant-color-preset${selected ? ' is-selected' : ''}`}
+                                  style={{ background: preset.hex }}
+                                  onClick={() =>
+                                    updateVariant(index, {
+                                      color: preset.name,
+                                      colorHex: preset.hex,
+                                    })
+                                  }
+                                >
+                                  <span className="visually-hidden">{preset.name}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                          <p className="editor-help">
+                            Click a colour option, use the picker, or type any custom hex (e.g. #A1B2C3).
+                          </p>
+                        </div>
                         <label>
                           Regular price
                           <input

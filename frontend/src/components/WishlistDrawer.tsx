@@ -74,7 +74,7 @@ export default function WishlistDrawer() {
           ) : (
             <ul className="cart-drawer-list">
               {wishlistItems.map((item) => (
-                <li key={item.name} className="cart-drawer-item wish-item">
+                <li key={item.slug || item.name} className="cart-drawer-item wish-item">
                   <Link to={`/product/${item.slug}`} onClick={closeWishlist}>
                     <img src={apiResourceUrl(item.image)} alt="" />
                   </Link>
@@ -86,7 +86,7 @@ export default function WishlistDrawer() {
                     </h3>
                     <div className="wish-price">
                       <b>{formatInr(item.price)}</b>
-                      <s>{formatInr(item.mrp)}</s>
+                      {item.mrp > item.price ? <s>{formatInr(item.mrp)}</s> : null}
                     </div>
                     <button
                       type="button"
@@ -109,6 +109,14 @@ export default function WishlistDrawer() {
             </ul>
           )}
         </div>
+
+        {wishlistItems.length > 0 ? (
+          <footer className="cart-drawer-foot">
+            <Link to="/wishlist" className="btn-red cart-drawer-checkout" onClick={closeWishlist}>
+              View wishlist
+            </Link>
+          </footer>
+        ) : null}
       </aside>
     </div>
   )

@@ -8,15 +8,21 @@ import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
 import { useHomeContent } from '../context/HomeContentContext'
 import { useSiteSettings } from '../context/SiteSettingsContext'
-import {
-  categories,
-  chips,
-  features,
-  occasions,
-  trustItems,
-} from '../data/home'
+import { features, occasions, trustItems } from '../data/home'
+import { categoryShopHref } from '../lib/shopPaths'
 import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
+
+type HomeCategory = {
+  slug: string
+  name: string
+  label: string
+  image?: string
+}
+
+type HomeTag = {
+  name: string
+}
 
 type SiteSeo = {
   siteTitle: string
@@ -36,6 +42,8 @@ export default function HomePage() {
   const [slide, setSlide] = useState(0)
   const [paused, setPaused] = useState(false)
   const [seo, setSeo] = useState<SiteSeo | null>(null)
+  const [homeCategories, setHomeCategories] = useState<HomeCategory[]>([])
+  const [homeTags, setHomeTags] = useState<HomeTag[]>([])
 
   useEffect(() => {
     let active = true
@@ -49,6 +57,33 @@ export default function HomePage() {
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([apiFetch('/categories'), apiFetch('/tags')])
+      .then(async ([categoriesResponse, tagsResponse]) => {
+        const categories = categoriesResponse.ok
+          ? ((await categoriesResponse.json()) as HomeCategory[])
+          : []
+        const tags = tagsResponse.ok ? ((await tagsResponse.json()) as HomeTag[]) : []
+        if (!active) return
+        setHomeCategories(categories)
+        setHomeTags(tags)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const chips = useMemo(() => {
+    const tagNames = homeTags.map((tag) => tag.name).filter(Boolean)
+    const fromProducts = Array.from(
+      new Set(products.flatMap((product) => product.tags || [])),
+    ).filter((tag) => tag && tag !== 'All')
+    const names = tagNames.length > 0 ? tagNames : fromProducts
+    return ['All', 'Under ₹999', ...names.filter((name) => name !== 'Under ₹999')]
+  }, [homeTags, products])
 
   const visibleProducts = useMemo(() => {
     if (activeChip === 'All') return products
@@ -207,28 +242,55 @@ export default function HomePage() {
           <p className="lede">{content.welcome.text}</p>
         </div>
 
-        <section className="cats" id="categories">
-          {categories.map((cat) => (
-            <a
-              key={cat.title}
-              href="#trending"
-              className={`cat ${cat.big ? 'big' : ''}`}
-              style={{ ['--cat-img' as string]: `url(${cat.image})` }}
-            >
+        <section className="cats" id="categories" aria-label="Shop by category">
+          {homeCategories.length === 0 ? (
+            <Link to="/shop" className="cat big">
               <div className="cat-body">
                 <h3>
-                  {cat.title.split('\n').map((line) => (
-                    <span className="line" key={line}>
-                      {line}
-                    </span>
-                  ))}
+                  <span className="line">Shop all</span>
+                  <span className="line">categories</span>
                 </h3>
                 <span className="go" aria-hidden="true">
                   →
                 </span>
               </div>
-            </a>
-          ))}
+            </Link>
+          ) : (
+            homeCategories.map((cat, index) => {
+              const title = cat.label || cat.name
+              const lines = title.includes(' ')
+                ? [
+                    title.split(' ').slice(0, Math.ceil(title.split(' ').length / 2)).join(' '),
+                    title.split(' ').slice(Math.ceil(title.split(' ').length / 2)).join(' '),
+                  ].filter(Boolean)
+                : [title]
+              const image = cat.image
+                ? apiResourceUrl(cat.image)
+                : products.find((product) => product.category === cat.slug)?.image ||
+                  '/images/Produc_banner.webp'
+              return (
+                <Link
+                  key={cat.slug}
+                  to={categoryShopHref(cat.slug)}
+                  className={`cat${index === 0 ? ' big' : ''}`}
+                  style={{ ['--cat-img' as string]: `url(${image})` }}
+                >
+                  <div className="cat-body">
+                    <h3>
+                      {lines.map((line) => (
+                        <span className="line" key={line}>
+                          {line}
+                        </span>
+                      ))}
+                    </h3>
+                    <span className="go" aria-hidden="true">
+                      →
+                    </span>
+                  </div>
+                </Link>
+              )
+            })
+          )}
         </section>
 
         <div className="sec-head" id="trending">
@@ -263,9 +325,9 @@ export default function HomePage() {
             <span className="tag">{content.promotion.tag}</span>
             <h2>{content.promotion.title}</h2>
             <p>{content.promotion.text}</p>
-            <a href="#trending" className="btn-light">
+            <Link to="/shop" className="btn-light">
               {content.promotion.cta} →
-            </a>
+            </Link>
           </div>
         </section>
 
@@ -291,10 +353,10 @@ export default function HomePage() {
           <p>Find the perfect rare gift for every moment.</p>
           <div className="occ-row">
             {occasions.map((occ) => (
-              <a href="#trending" className="occ" key={occ.title}>
+              <Link to="/shop" className="occ" key={occ.title}>
                 <span aria-hidden="true">{occ.icon}</span>
                 {occ.title}
-              </a>
+              </Link>
             ))}
           </div>
         </section>
@@ -310,9 +372,9 @@ export default function HomePage() {
             <div className="eyebrow">Our Story</div>
             <h2>{content.story.title}</h2>
             <p>{content.story.text}</p>
-            <a href="#categories" className="btn-primary">
+            <Link to="/shop" className="btn-primary">
               {content.story.cta} →
-            </a>
+            </Link>
           </div>
         </section>
 

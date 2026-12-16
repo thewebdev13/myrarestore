@@ -20,7 +20,7 @@ export default function SiteHeader() {
   const navigate = useNavigate()
   const location = useLocation()
   const { cartCount, showToast, openCart } = useCart()
-  const { wishlistCount, openWishlist, closeWishlist } = useWishlist()
+  const { wishlistCount, closeWishlist } = useWishlist()
   const { customer, loading } = useAccount()
   const { settings } = useSiteSettings()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -177,19 +177,19 @@ export default function SiteHeader() {
                   <UserIcon />
                 </Link>
               ))}
-            <button
+            <Link
+              to="/wishlist"
               className="icon-btn"
-              type="button"
               aria-label="Wishlist"
               onClick={() => {
                 setMenuOpen(false)
                 setSearchOpen(false)
-                openWishlist()
+                closeWishlist()
               }}
             >
               <HeartIcon />
               {wishlistCount > 0 ? <span className="badge">{wishlistCount}</span> : null}
-            </button>
+            </Link>
             <button
               className="icon-btn"
               type="button"

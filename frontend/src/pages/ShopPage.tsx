@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { apiFetch } from '../api'
 import ProductCard from '../components/ProductCard'
 import SeoHead from '../components/SeoHead'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
-import { chips } from '../data/home'
 import { useProductCatalog } from '../context/ProductCatalogContext'
 import '../styles/mockup.css'
 import '../styles/shop.css'
@@ -19,15 +19,75 @@ const SORTS = [
 
 type SortId = (typeof SORTS)[number]['id']
 
+type ShopCategory = {
+  slug: string
+  name: string
+  label: string
+}
+
+type ShopTag = {
+  slug: string
+  name: string
+}
+
 export default function ShopPage() {
   const { toast } = useCart()
   const { products } = useProductCatalog()
-  const categories = ['All Categories', ...Array.from(new Set(products.map((p) => p.category)))]
   const [searchParams, setSearchParams] = useSearchParams()
   const [sort, setSort] = useState<SortId>('featured')
+  const [taxonomyCategories, setTaxonomyCategories] = useState<ShopCategory[]>([])
+  const [taxonomyTags, setTaxonomyTags] = useState<ShopTag[]>([])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([apiFetch('/categories'), apiFetch('/tags')])
+      .then(async ([categoriesResponse, tagsResponse]) => {
+        const categories = categoriesResponse.ok
+          ? ((await categoriesResponse.json()) as ShopCategory[])
+          : []
+        const tags = tagsResponse.ok ? ((await tagsResponse.json()) as ShopTag[]) : []
+        if (!active) return
+        setTaxonomyCategories(categories)
+        setTaxonomyTags(tags)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const categoryOptions = useMemo(() => {
+    if (taxonomyCategories.length > 0) {
+      return [
+        { slug: '', label: 'All Categories' },
+        ...taxonomyCategories.map((item) => ({
+          slug: item.slug,
+          label: item.label || item.name,
+        })),
+      ]
+    }
+    const fromProducts = Array.from(
+      new Map(
+        products.map((product) => [
+          product.category,
+          { slug: product.category, label: product.categoryLabel || product.category },
+        ]),
+      ).values(),
+    )
+    return [{ slug: '', label: 'All Categories' }, ...fromProducts]
+  }, [products, taxonomyCategories])
+
+  const chips = useMemo(() => {
+    const tagNames = taxonomyTags.map((tag) => tag.name)
+    const fromProducts = Array.from(
+      new Set(products.flatMap((product) => product.tags || [])),
+    ).filter((tag) => tag && tag !== 'All')
+    const names = tagNames.length > 0 ? tagNames : fromProducts
+    return ['All', 'Under ₹999', ...names.filter((name) => name !== 'Under ₹999')]
+  }, [products, taxonomyTags])
 
   const activeChip = searchParams.get('filter') || 'All'
-  const activeCategory = searchParams.get('category') || 'All Categories'
+  const activeCategory = searchParams.get('category') || ''
   const query = searchParams.get('q') || ''
 
   const setFilter = (filter: string) => {
@@ -37,10 +97,10 @@ export default function ShopPage() {
     setSearchParams(next, { replace: true })
   }
 
-  const setCategory = (category: string) => {
+  const setCategory = (categorySlug: string) => {
     const next = new URLSearchParams(searchParams)
-    if (category === 'All Categories') next.delete('category')
-    else next.set('category', category)
+    if (!categorySlug) next.delete('category')
+    else next.set('category', categorySlug)
     setSearchParams(next, { replace: true })
   }
 
@@ -48,22 +108,27 @@ export default function ShopPage() {
     let list = [...products]
 
     if (activeChip === 'Under ₹999') {
-      list = list.filter((p) => p.price < 999)
+      list = list.filter((product) => product.price < 999)
     } else if (activeChip !== 'All') {
-      list = list.filter((p) => p.tags.includes(activeChip))
+      list = list.filter((product) => product.tags.includes(activeChip))
     }
 
-    if (activeCategory !== 'All Categories') {
-      list = list.filter((p) => p.category === activeCategory)
+    if (activeCategory) {
+      list = list.filter(
+        (product) =>
+          product.category === activeCategory ||
+          (product.categories ?? []).includes(activeCategory),
+      )
     }
 
     if (query.trim()) {
       const q = query.trim().toLowerCase()
       list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q),
+        (product) =>
+          product.name.toLowerCase().includes(q) ||
+          product.category.toLowerCase().includes(q) ||
+          product.categoryLabel.toLowerCase().includes(q) ||
+          product.description.toLowerCase().includes(q),
       )
     }
 
@@ -84,10 +149,13 @@ export default function ShopPage() {
     return list
   }, [activeChip, activeCategory, query, sort, products])
 
+  const activeCategoryLabel =
+    categoryOptions.find((item) => item.slug === activeCategory)?.label || 'Shop All'
+
   return (
     <>
       <SeoHead
-        title="Shop All | My Rare Store"
+        title={`${activeCategory ? activeCategoryLabel : 'Shop All'} | My Rare Store`}
         description="Browse rare finds, gifts, and unique products at My Rare Store."
         canonical={`${typeof window !== 'undefined' ? window.location.origin : ''}/shop`}
       />
@@ -100,11 +168,21 @@ export default function ShopPage() {
             <Link to="/">Home</Link>
             <span>/</span>
             <span>Shop</span>
+            {activeCategory ? (
+              <>
+                <span>/</span>
+                <span>{activeCategoryLabel}</span>
+              </>
+            ) : null}
           </nav>
           <div className="shop-hero-copy">
             <div className="eyebrow">The Rare Collection</div>
-            <h1>Shop All</h1>
-            <p>Browse unique finds, quirky gifts and everyday curiosities.</p>
+            <h1>{activeCategory ? activeCategoryLabel : 'Shop All'}</h1>
+            <p>
+              {activeCategory
+                ? `Browse products in ${activeCategoryLabel}.`
+                : 'Browse unique finds, quirky gifts and everyday curiosities.'}
+            </p>
           </div>
         </div>
       </section>
@@ -115,14 +193,14 @@ export default function ShopPage() {
             <div className="shop-side-block">
               <h2>Categories</h2>
               <ul>
-                {categories.map((category) => (
-                  <li key={category}>
+                {categoryOptions.map((category) => (
+                  <li key={category.slug || 'all'}>
                     <button
                       type="button"
-                      className={activeCategory === category ? 'on' : undefined}
-                      onClick={() => setCategory(category)}
+                      className={activeCategory === category.slug ? 'on' : undefined}
+                      onClick={() => setCategory(category.slug)}
                     >
-                      {category}
+                      {category.label}
                     </button>
                   </li>
                 ))}

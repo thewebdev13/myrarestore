@@ -56,7 +56,6 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   showSurpriseCta: true,
   surpriseCtaLabel: '+ Surprise Me',
   headerNav: [
-    { label: 'Discover', href: '/#categories', active: true },
     { label: 'Shop All', href: '/shop', active: true },
     { label: 'New Drops', href: '/shop?filter=New+Arrivals', active: true },
     { label: 'Gifts', href: '/shop?filter=Gifts', active: true },

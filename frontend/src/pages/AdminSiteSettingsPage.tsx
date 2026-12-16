@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch, apiResourceUrl } from '../api'
 import MediaPicker from '../components/MediaPicker'
@@ -9,12 +9,192 @@ import {
   type SiteSettings,
   type SiteSocialLinks,
 } from '../context/SiteSettingsContext'
+import {
+  categoryShopHref,
+  categorySlugFromHref,
+  isCategoryShopHref,
+  tagShopHref,
+} from '../lib/shopPaths'
 
 export type SiteSettingsSection = 'branding' | 'header' | 'footer' | 'social'
+
+type TaxonomyCategory = {
+  slug: string
+  name: string
+  label: string
+  active: boolean
+}
+
+type TaxonomyTag = {
+  slug: string
+  name: string
+  active: boolean
+}
 
 async function readError(response: Response) {
   const result = (await response.json().catch(() => null)) as { error?: string } | null
   return result?.error ?? `Request failed (${response.status}).`
+}
+
+function useTaxonomyOptions() {
+  const [categories, setCategories] = useState<TaxonomyCategory[]>([])
+  const [tags, setTags] = useState<TaxonomyTag[]>([])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([apiFetch('/categories'), apiFetch('/tags')])
+      .then(async ([categoriesResponse, tagsResponse]) => {
+        const nextCategories = categoriesResponse.ok
+          ? ((await categoriesResponse.json()) as TaxonomyCategory[])
+          : []
+        const nextTags = tagsResponse.ok ? ((await tagsResponse.json()) as TaxonomyTag[]) : []
+        if (!active) return
+        setCategories(nextCategories.filter((item) => item.active !== false))
+        setTags(nextTags.filter((item) => item.active !== false))
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
+  return { categories, tags }
+}
+
+function LinkTargetFields({
+  label,
+  href,
+  onChange,
+  categories,
+  tags,
+  showActive,
+  active,
+  onActiveChange,
+  actions,
+}: {
+  label: string
+  href: string
+  onChange: (patch: { label?: string; href?: string }) => void
+  categories: TaxonomyCategory[]
+  tags: TaxonomyTag[]
+  showActive?: boolean
+  active?: boolean
+  onActiveChange?: (active: boolean) => void
+  actions?: ReactNode
+}) {
+  const selectedCategory = isCategoryShopHref(href) ? categorySlugFromHref(href) : ''
+  const filterMatch = (() => {
+    try {
+      const url = new URL(href, 'https://example.com')
+      return url.pathname === '/shop' ? url.searchParams.get('filter') || '' : ''
+    } catch {
+      return ''
+    }
+  })()
+
+  return (
+    <div className="site-settings-row site-settings-link-row">
+      <label>
+        Label
+        <input
+          value={label}
+          onChange={(event) => onChange({ label: event.target.value })}
+          maxLength={80}
+        />
+      </label>
+      <label>
+        Link type / target
+        <select
+          value={
+            selectedCategory
+              ? `category:${selectedCategory}`
+              : filterMatch
+                ? `tag:${filterMatch}`
+                : href === '/shop'
+                  ? 'shop'
+                  : 'custom'
+          }
+          onChange={(event) => {
+            const value = event.target.value
+            if (value === 'custom') return
+            if (value === 'shop') {
+              onChange({ href: '/shop', ...(label.trim() ? {} : { label: 'Shop All' }) })
+              return
+            }
+            if (value.startsWith('category:')) {
+              const slug = value.slice('category:'.length)
+              const category = categories.find((item) => item.slug === slug)
+              onChange({
+                href: categoryShopHref(slug),
+                label: label.trim() || category?.label || category?.name || slug,
+              })
+              return
+            }
+            if (value.startsWith('tag:')) {
+              const name = value.slice('tag:'.length)
+              onChange({
+                href: tagShopHref(name),
+                label: label.trim() || name,
+              })
+            }
+          }}
+        >
+          <option value="custom">Custom URL</option>
+          <option value="shop">Shop all products</option>
+          <optgroup label="Product categories">
+            {categories.length === 0 ? (
+              <option value="category:" disabled>
+                No categories yet — add them in Categories
+              </option>
+            ) : (
+              categories.map((category) => (
+                <option key={category.slug} value={`category:${category.slug}`}>
+                  {category.label || category.name}
+                </option>
+              ))
+            )}
+          </optgroup>
+          <optgroup label="Shop filters (tags)">
+            {tags.length === 0 ? (
+              <option value="tag:" disabled>
+                No tags yet — add them in Tags
+              </option>
+            ) : (
+              tags.map((tag) => (
+                <option key={tag.slug} value={`tag:${tag.name}`}>
+                  {tag.name}
+                </option>
+              ))
+            )}
+          </optgroup>
+        </select>
+      </label>
+      <label>
+        URL / path
+        <input
+          value={href}
+          onChange={(event) => onChange({ href: event.target.value })}
+          maxLength={500}
+          placeholder="/shop?category=drinkware"
+        />
+      </label>
+      {showActive ? (
+        <label className="settings-checkbox">
+          <input
+            type="checkbox"
+            checked={active !== false}
+            onChange={(event) => onActiveChange?.(event.target.checked)}
+          />
+          Active
+        </label>
+      ) : null}
+      {actions ? <div className="site-settings-row-actions">{actions}</div> : null}
+      <p className="editor-help site-settings-link-help">
+        Prefer a product category for nav links (opens the shop filtered to that category). Avoid
+        anchors like <code>/#categories</code>.
+      </p>
+    </div>
+  )
 }
 
 function Feedback({ error, notice }: { error: string | null; notice: string | null }) {
@@ -237,6 +417,7 @@ function BrandingSection() {
 
 function HeaderSection() {
   const { data, setData, update, loading, saving, error, notice, save } = useSiteSettingsForm()
+  const { categories, tags } = useTaxonomyOptions()
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault()
@@ -257,6 +438,26 @@ function HeaderSection() {
         ? {
             ...current,
             headerNav: [...current.headerNav, { label: 'New link', href: '/shop', active: true }],
+          }
+        : current,
+    )
+  }
+
+  const addCategoryNav = (slug: string) => {
+    const category = categories.find((item) => item.slug === slug)
+    if (!category) return
+    setData((current) =>
+      current
+        ? {
+            ...current,
+            headerNav: [
+              ...current.headerNav,
+              {
+                label: category.label || category.name,
+                href: categoryShopHref(category.slug),
+                active: true,
+              },
+            ],
           }
         : current,
     )
@@ -355,51 +556,65 @@ function HeaderSection() {
             <div className="admin-heading-row">
               <div>
                 <h3>Navigation menu</h3>
-                <p className="editor-help">Links shown in the main header navigation.</p>
+                <p className="editor-help">
+                  Add individual product category links (recommended) or custom paths. Each category
+                  opens the shop filtered to that category.
+                </p>
               </div>
-              <button type="button" className="admin-secondary-button" onClick={addNav}>
-                + Add link
-              </button>
+              <div className="admin-panel-actions">
+                <label className="site-settings-quick-add">
+                  <span className="visually-hidden">Quick add category</span>
+                  <select
+                    defaultValue=""
+                    onChange={(event) => {
+                      if (!event.target.value) return
+                      addCategoryNav(event.target.value)
+                      event.target.value = ''
+                    }}
+                  >
+                    <option value="">+ Add category link…</option>
+                    {categories.map((category) => (
+                      <option key={category.slug} value={category.slug}>
+                        {category.label || category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="admin-secondary-button" onClick={addNav}>
+                  + Add custom link
+                </button>
+              </div>
             </div>
             <div className="site-settings-rows">
               {data.headerNav.map((item, index) => (
-                <div key={`nav-${index}`} className="site-settings-row">
-                  <label>
-                    Label
-                    <input
-                      value={item.label}
-                      onChange={(event) => updateNav(index, { label: event.target.value })}
-                      maxLength={80}
-                    />
-                  </label>
-                  <label>
-                    URL / path
-                    <input
-                      value={item.href}
-                      onChange={(event) => updateNav(index, { href: event.target.value })}
-                      maxLength={500}
-                    />
-                  </label>
-                  <label className="settings-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={item.active !== false}
-                      onChange={(event) => updateNav(index, { active: event.target.checked })}
-                    />
-                    Active
-                  </label>
-                  <div className="site-settings-row-actions">
-                    <button type="button" className="admin-text-button" onClick={() => moveNav(index, -1)}>
-                      ↑
-                    </button>
-                    <button type="button" className="admin-text-button" onClick={() => moveNav(index, 1)}>
-                      ↓
-                    </button>
-                    <button type="button" className="admin-text-button" onClick={() => removeNav(index)}>
-                      Remove
-                    </button>
-                  </div>
-                </div>
+                <LinkTargetFields
+                  key={`nav-${index}`}
+                  label={item.label}
+                  href={item.href}
+                  categories={categories}
+                  tags={tags}
+                  showActive
+                  active={item.active}
+                  onActiveChange={(next) => updateNav(index, { active: next })}
+                  onChange={(patch) => updateNav(index, patch)}
+                  actions={
+                    <>
+                      <button type="button" className="admin-text-button" onClick={() => moveNav(index, -1)}>
+                        ↑
+                      </button>
+                      <button type="button" className="admin-text-button" onClick={() => moveNav(index, 1)}>
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-text-button"
+                        onClick={() => removeNav(index)}
+                      >
+                        Remove
+                      </button>
+                    </>
+                  }
+                />
               ))}
             </div>
           </div>
@@ -415,6 +630,7 @@ function HeaderSection() {
 
 function FooterSection() {
   const { data, setData, update, loading, saving, error, notice, save } = useSiteSettingsForm()
+  const { categories, tags } = useTaxonomyOptions()
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault()
@@ -572,43 +788,71 @@ function FooterSection() {
                     </button>
                   </div>
                   {column.links.map((link, linkIndex) => (
-                    <div key={`link-${columnIndex}-${linkIndex}`} className="site-settings-row">
-                      <label>
-                        Label
-                        <input
-                          value={link.label}
-                          onChange={(event) =>
-                            updateLink(columnIndex, linkIndex, { label: event.target.value })
-                          }
-                          maxLength={80}
-                        />
-                      </label>
-                      <label>
-                        URL / path
-                        <input
-                          value={link.href}
-                          onChange={(event) =>
-                            updateLink(columnIndex, linkIndex, { href: event.target.value })
-                          }
-                          maxLength={500}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className="admin-text-button"
-                        onClick={() => removeLink(columnIndex, linkIndex)}
-                      >
-                        Remove
-                      </button>
-                    </div>
+                    <LinkTargetFields
+                      key={`link-${columnIndex}-${linkIndex}`}
+                      label={link.label}
+                      href={link.href}
+                      categories={categories}
+                      tags={tags}
+                      onChange={(patch) => updateLink(columnIndex, linkIndex, patch)}
+                      actions={
+                        <button
+                          type="button"
+                          className="admin-text-button"
+                          onClick={() => removeLink(columnIndex, linkIndex)}
+                        >
+                          Remove
+                        </button>
+                      }
+                    />
                   ))}
-                  <button
-                    type="button"
-                    className="admin-secondary-button"
-                    onClick={() => addLink(columnIndex)}
-                  >
-                    + Add link
-                  </button>
+                  <div className="admin-panel-actions">
+                    <label className="site-settings-quick-add">
+                      <span className="visually-hidden">Add category link</span>
+                      <select
+                        defaultValue=""
+                        onChange={(event) => {
+                          const slug = event.target.value
+                          if (!slug) return
+                          const category = categories.find((item) => item.slug === slug)
+                          if (!category) return
+                          setData((current) => {
+                            if (!current) return current
+                            const footerColumns = current.footerColumns.map((entry, i) =>
+                              i === columnIndex
+                                ? {
+                                    ...entry,
+                                    links: [
+                                      ...entry.links,
+                                      {
+                                        label: category.label || category.name,
+                                        href: categoryShopHref(category.slug),
+                                      },
+                                    ],
+                                  }
+                                : entry,
+                            )
+                            return { ...current, footerColumns }
+                          })
+                          event.target.value = ''
+                        }}
+                      >
+                        <option value="">+ Add category…</option>
+                        {categories.map((category) => (
+                          <option key={category.slug} value={category.slug}>
+                            {category.label || category.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      className="admin-secondary-button"
+                      onClick={() => addLink(columnIndex)}
+                    >
+                      + Add custom link
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

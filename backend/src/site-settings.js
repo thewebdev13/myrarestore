@@ -1,9 +1,17 @@
 const DEFAULT_HEADER_NAV = [
-  { label: 'Discover', href: '/#categories', active: true },
   { label: 'Shop All', href: '/shop', active: true },
   { label: 'New Drops', href: '/shop?filter=New+Arrivals', active: true },
   { label: 'Gifts', href: '/shop?filter=Gifts', active: true },
 ]
+
+function rewriteLegacyHref(href) {
+  if (typeof href !== 'string') return href
+  const trimmed = href.trim()
+  if (trimmed === '/#categories' || trimmed === '#categories') return '/shop'
+  if (trimmed === '/#trending' || trimmed === '#trending') return '/shop'
+  if (trimmed === '/#occasions' || trimmed === '#occasions') return '/shop'
+  return trimmed
+}
 
 const DEFAULT_FOOTER_COLUMNS = [
   {
@@ -90,7 +98,7 @@ function normalizeNavItems(items) {
     if (!label || !href) continue
     next.push({
       label,
-      href,
+      href: rewriteLegacyHref(href),
       active: item.active !== false,
     })
   }
@@ -110,7 +118,7 @@ function normalizeFooterColumns(columns) {
       const label = asString(link.label, 80).trim()
       const href = asString(link.href, 500).trim()
       if (!label || !href) continue
-      links.push({ label, href })
+      links.push({ label, href: rewriteLegacyHref(href) })
     }
     next.push({ title, links })
   }

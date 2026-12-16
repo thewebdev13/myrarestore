@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -31,6 +32,7 @@ type WishlistContextValue = {
 }
 
 const WishlistContext = createContext<WishlistContextValue | null>(null)
+const WISHLIST_STORAGE_KEY = 'myrarestore_wishlist'
 
 function toWishlistItem(product: Product): WishlistItem {
   return {
@@ -42,11 +44,97 @@ function toWishlistItem(product: Product): WishlistItem {
   }
 }
 
+function isWishlistItem(value: unknown): value is WishlistItem {
+  if (!value || typeof value !== 'object') return false
+  const item = value as Record<string, unknown>
+  return (
+    typeof item.name === 'string' &&
+    item.name.length > 0 &&
+    typeof item.slug === 'string' &&
+    item.slug.length > 0 &&
+    typeof item.price === 'number' &&
+    Number.isFinite(item.price) &&
+    typeof item.mrp === 'number' &&
+    Number.isFinite(item.mrp) &&
+    typeof item.image === 'string'
+  )
+}
+
+function readStoredWishlist(): WishlistItem[] {
+  try {
+    const raw = window.localStorage.getItem(WISHLIST_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+
+    const items: WishlistItem[] = []
+    const seen = new Set<string>()
+    for (const entry of parsed) {
+      if (!isWishlistItem(entry)) continue
+      const key = entry.slug || entry.name
+      if (seen.has(key)) continue
+      seen.add(key)
+      items.push(entry)
+    }
+    return items
+  } catch {
+    return []
+  }
+}
+
+function writeStoredWishlist(items: WishlistItem[]) {
+  try {
+    window.localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(items))
+  } catch {
+    // Ignore quota / private-mode failures; in-memory wishlist still works.
+  }
+}
+
 export function WishlistProvider({ children }: { children: ReactNode }) {
   const { addToCart, showToast, closeCart } = useCart()
   const { products } = useProductCatalog()
-  const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([])
+  const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(() =>
+    typeof window === 'undefined' ? [] : readStoredWishlist(),
+  )
   const [wishlistOpen, setWishlistOpen] = useState(false)
+  const [hasHydrated, setHasHydrated] = useState(false)
+
+  useEffect(() => {
+    setWishlistItems(readStoredWishlist())
+    setHasHydrated(true)
+  }, [])
+
+  useEffect(() => {
+    if (!hasHydrated) return
+    writeStoredWishlist(wishlistItems)
+  }, [hasHydrated, wishlistItems])
+
+  // Refresh saved rows with latest catalog price/image when products load.
+  useEffect(() => {
+    if (!products.length) return
+    setWishlistItems((items) => {
+      let changed = false
+      const next = items.map((item) => {
+        const product = products.find(
+          (entry) => entry.slug === item.slug || entry.name === item.name,
+        )
+        if (!product) return item
+        const refreshed = toWishlistItem(product)
+        if (
+          refreshed.name === item.name &&
+          refreshed.slug === item.slug &&
+          refreshed.price === item.price &&
+          refreshed.mrp === item.mrp &&
+          refreshed.image === item.image
+        ) {
+          return item
+        }
+        changed = true
+        return refreshed
+      })
+      return changed ? next : items
+    })
+  }, [products])
 
   const openWishlist = useCallback(() => {
     closeCart()
@@ -86,7 +174,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
       const item = wishlistItems.find((wishlistItem) => wishlistItem.name === name)
       if (!item) return
       addToCart(name, 1, item.slug)
-      setWishlistItems((items) => items.filter((item) => item.name !== name))
+      setWishlistItems((items) => items.filter((entry) => entry.name !== name))
       setWishlistOpen(false)
     },
     [addToCart, wishlistItems],
