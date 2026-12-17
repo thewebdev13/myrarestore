@@ -34,7 +34,7 @@
   .search { margin-left: auto; position: relative; width: 240px; flex: 0 1 240px; }
   .search input { width: 100%; height: 40px; border-radius: 999px; border: 1px solid var(--line); background: #f7f7f7; padding: 0 40px 0 16px; font: inherit; font-size: 13px; outline: none; }
   .search input:focus { border-color: var(--red); background: #fff; }
-  .search button {
+  .search > button {
     position: absolute;
     right: 6px;
     top: 50%;
@@ -45,7 +45,34 @@
     place-items: center;
     border-radius: 50%;
   }
-  .search svg { width: 15px; stroke: var(--muted); fill: none; stroke-width: 2; }
+  .search > button svg { width: 15px; stroke: var(--muted); fill: none; stroke-width: 2; }
+  .search-results {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 60;
+    width: 100%;
+    min-width: min(380px, calc(100vw - 32px));
+    padding: 6px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 18px 40px rgba(17, 17, 17, .12);
+    max-height: min(60vh, 380px);
+    overflow-y: auto;
+  }
+  .search-results ul { list-style: none; display: grid; }
+  .search-results li + li { border-top: 1px solid var(--line); }
+  .search-results li button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border-radius: 10px; text-align: left; }
+  .search-results li button:hover { background: #faf7f3; }
+  .search-results img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex: none; background: #f3f3f3; }
+  .search-results li span { display: grid; gap: 2px; min-width: 0; }
+  .search-results li b { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-results li small { font-size: 11px; color: var(--muted); }
+  .search-results li em { margin-left: auto; flex: none; font-style: normal; font-size: 13px; font-weight: 800; }
+  .search-results-all { width: 100%; padding: 10px; border-radius: 10px; font-size: 12px; font-weight: 700; color: var(--red); text-align: center; }
+  .search-results-all:hover { background: var(--soft); }
+  .search-results-empty { padding: 12px; font-size: 13px; color: var(--muted); }
   .btn-surprise { background: var(--red); color: #fff; font-weight: 700; font-size: 12px; letter-spacing: .04em; padding: 10px 16px; border-radius: 999px; text-transform: uppercase; white-space: nowrap; flex-shrink: 0; }
   .btn-surprise:hover { background: var(--red-dark); }
   .header-actions {
@@ -319,11 +346,11 @@
     border-radius: var(--radius);
     overflow: hidden;
     min-height: 150px;
-    color: var(--ink);
+    color: #fff;
     padding: 22px;
     display: flex;
     align-items: stretch;
-    background: #f6f4f2;
+    background: #2a1c13;
     border: 1px solid #ebe7e2;
     isolation: isolate;
   }
@@ -336,6 +363,13 @@
     background-position: right center;
     background-size: cover;
     z-index: 0;
+  }
+  .cat::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background: linear-gradient(100deg, rgba(20, 14, 10, 0.82) 0%, rgba(20, 14, 10, 0.55) 40%, rgba(20, 14, 10, 0.12) 70%, transparent 100%);
   }
   .cat-body {
     position: relative;
@@ -351,8 +385,8 @@
     width: 34px;
     height: 34px;
     border-radius: 50%;
-    background: var(--ink);
-    color: #fff;
+    background: #fff;
+    color: var(--ink);
     display: grid;
     place-items: center;
     font-weight: 700;
@@ -695,6 +729,7 @@
     font-weight: 800;
   }
   .social a:hover { background: #fff; color: var(--red); border-color: #fff; }
+  .social a svg { width: 17px; height: 17px; fill: currentColor; display: block; }
 
   /* Cart drawer */
   .cart-drawer {
@@ -984,15 +1019,11 @@
   }
   @media (max-width: 560px) {
     .announce {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
       font-size: 11px;
       letter-spacing: .04em;
       line-height: 1.35;
       padding: 8px 14px;
     }
-    .announce span + span::before { content: none; }
     .hero { min-height: 0; }
     .hero h1 { min-height: 0; font-size: clamp(36px, 12vw, 52px); }
     .hero p { min-height: 0; font-size: 15px; }
@@ -1001,6 +1032,10 @@
     .header-actions { gap: 0; }
     .icon-btn,
     .menu-toggle { width: 30px; height: 30px; padding: 2px; }
+    .badge {
+      top: -2px;
+      right: -2px;
+    }
     .grid { gap: 12px; }
     .thumb { height: 150px; }
     .card h4 { font-size: 14px; min-height: 0; }

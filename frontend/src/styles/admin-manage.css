@@ -23,6 +23,7 @@
 
 .admin-heading-row .dashboard-section-heading {
   margin-bottom: 0;
+  display: block;
 }
 
 .admin-heading-actions {
