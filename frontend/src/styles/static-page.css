@@ -1,5 +1,6 @@
 .static-page {
-  padding: 28px 0 72px;
+  padding-top: 28px;
+  padding-bottom: 64px;
 }
 
 .static-crumbs {

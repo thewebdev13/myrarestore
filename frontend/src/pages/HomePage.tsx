@@ -24,6 +24,12 @@ type HomeTag = {
   name: string
 }
 
+const slugifyCategory = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+
 type SiteSeo = {
   siteTitle: string
   metaDescription: string
@@ -77,12 +83,18 @@ export default function HomePage() {
   }, [])
 
   const chips = useMemo(() => {
-    const tagNames = homeTags.map((tag) => tag.name).filter(Boolean)
+    const tagNames = homeTags
+      .map((tag) => tag.name)
+      .filter((name) => name && name !== 'All')
     const fromProducts = Array.from(
       new Set(products.flatMap((product) => product.tags || [])),
     ).filter((tag) => tag && tag !== 'All')
     const names = tagNames.length > 0 ? tagNames : fromProducts
-    return ['All', 'Under ₹999', ...names.filter((name) => name !== 'Under ₹999')]
+    return [
+      'All',
+      'Under ₹999',
+      ...names.filter((name) => name !== 'Under ₹999' && name !== 'All'),
+    ]
   }, [homeTags, products])
 
   const visibleProducts = useMemo(() => {
@@ -264,10 +276,17 @@ export default function HomePage() {
                     title.split(' ').slice(Math.ceil(title.split(' ').length / 2)).join(' '),
                   ].filter(Boolean)
                 : [title]
+              const matchedProduct = products.find(
+                (product) =>
+                  slugifyCategory(product.category) === cat.slug ||
+                  product.category === cat.name ||
+                  (product.categories ?? []).includes(cat.slug),
+              )
               const image = cat.image
                 ? apiResourceUrl(cat.image)
-                : products.find((product) => product.category === cat.slug)?.image ||
-                  '/images/Produc_banner.webp'
+                : matchedProduct?.image
+                  ? apiResourceUrl(matchedProduct.image)
+                  : '/images/Produc_banner.webp'
               return (
                 <Link
                   key={cat.slug}

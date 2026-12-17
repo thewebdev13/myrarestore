@@ -1,10 +1,12 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { apiResourceUrl } from '../api'
 import { useCart } from '../context/CartContext'
 import { useAccount } from '../context/AccountContext'
+import { useProductCatalog } from '../context/ProductCatalogContext'
 import { useSiteSettings } from '../context/SiteSettingsContext'
 import { useWishlist } from '../context/WishlistContext'
+import { formatInr } from '../data/home'
 import { CartIcon, HeartIcon, UserIcon } from './Icons'
 
 const SOCIAL_LABELS: Record<string, string> = {
@@ -16,8 +18,136 @@ const SOCIAL_LABELS: Record<string, string> = {
   linkedin: 'IN',
 }
 
-export default function SiteHeader() {
+type HeaderSearchProps = {
+  className: string
+  id: string
+  placeholder: string
+  autoFocus?: boolean
+  onNavigate: () => void
+}
+
+function HeaderSearch({ className, id, placeholder, autoFocus, onNavigate }: HeaderSearchProps) {
   const navigate = useNavigate()
+  const { products } = useProductCatalog()
+  const [value, setValue] = useState('')
+  const [open, setOpen] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+
+  const term = value.trim().toLowerCase()
+  const matches = useMemo(() => {
+    if (!term) return []
+    return products
+      .filter(
+        (product) =>
+          product.name.toLowerCase().includes(term) ||
+          product.categoryLabel.toLowerCase().includes(term) ||
+          (product.tags || []).some((tag) => tag.toLowerCase().includes(term)),
+      )
+      .slice(0, 6)
+  }, [products, term])
+
+  const showResults = open && term.length > 0
+
+  useEffect(() => {
+    if (!showResults) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (!formRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [showResults])
+
+  const close = () => {
+    setOpen(false)
+    onNavigate()
+  }
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const q = value.trim()
+    close()
+    navigate(q ? `/shop?q=${encodeURIComponent(q)}` : '/shop')
+  }
+
+  const openProduct = (slug: string) => {
+    setValue('')
+    close()
+    navigate(`/product/${slug}`)
+  }
+
+  return (
+    <form
+      ref={formRef}
+      id={id}
+      className={className}
+      role="search"
+      onSubmit={onSubmit}
+    >
+      <input
+        type="search"
+        name="q"
+        value={value}
+        placeholder={placeholder}
+        aria-label="Search products"
+        autoComplete="off"
+        autoFocus={autoFocus}
+        aria-expanded={showResults}
+        aria-controls={`${id}-results`}
+        onChange={(event) => {
+          setValue(event.target.value)
+          setOpen(true)
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setOpen(false)
+        }}
+      />
+      <button type="submit" aria-label="Search">
+        <svg viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M20 20l-4-4" />
+        </svg>
+      </button>
+
+      {showResults ? (
+        <div className="search-results" id={`${id}-results`}>
+          {matches.length > 0 ? (
+            <>
+              <ul>
+                {matches.map((product) => (
+                  <li key={product.slug}>
+                    <button type="button" onClick={() => openProduct(product.slug)}>
+                      <img src={apiResourceUrl(product.image)} alt="" />
+                      <span>
+                        <b>{product.name}</b>
+                        <small>{product.categoryLabel}</small>
+                      </span>
+                      <em>{formatInr(product.price)}</em>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="search-results-all"
+                onClick={() => {
+                  close()
+                  navigate(`/shop?q=${encodeURIComponent(value.trim())}`)
+                }}
+              >
+                See all results for “{value.trim()}”
+              </button>
+            </>
+          ) : (
+            <p className="search-results-empty">No products match “{value.trim()}”.</p>
+          )}
+        </div>
+      ) : null}
+    </form>
+  )
+}
+
+export default function SiteHeader() {
   const location = useLocation()
   const { cartCount, showToast, openCart } = useCart()
   const { wishlistCount, closeWishlist } = useWishlist()
@@ -25,15 +155,9 @@ export default function SiteHeader() {
   const { settings } = useSiteSettings()
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
-
-  const onSearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const form = event.currentTarget
-    const input = form.elements.namedItem('q') as HTMLInputElement
-    const q = input.value.trim()
+  const closeOverlays = () => {
     setMenuOpen(false)
     setSearchOpen(false)
-    navigate(q ? `/shop?q=${encodeURIComponent(q)}` : '/shop')
   }
 
   useEffect(() => {
@@ -116,20 +240,12 @@ export default function SiteHeader() {
               </Link>
             ))}
           </nav>
-          <form className="search desktop-search" onSubmit={onSearch}>
-            <input
-              type="search"
-              name="q"
-              placeholder={settings.searchPlaceholder || 'Find something rare'}
-              aria-label="Search products"
-            />
-            <button type="submit" aria-label="Search">
-              <svg viewBox="0 0 24 24">
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-4-4" />
-              </svg>
-            </button>
-          </form>
+          <HeaderSearch
+            className="search desktop-search"
+            id="header-search"
+            placeholder={settings.searchPlaceholder || 'Find something rare'}
+            onNavigate={closeOverlays}
+          />
           {settings.showSurpriseCta ? (
             <button
               className="btn-surprise"
@@ -208,21 +324,13 @@ export default function SiteHeader() {
         </div>
 
         {searchOpen ? (
-          <form id="mobile-search" className="search search-panel" onSubmit={onSearch}>
-            <input
-              type="search"
-              name="q"
-              placeholder={settings.searchPlaceholder || 'Find something rare'}
-              aria-label="Search products"
-              autoFocus
-            />
-            <button type="submit" aria-label="Search">
-              <svg viewBox="0 0 24 24">
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-4-4" />
-              </svg>
-            </button>
-          </form>
+          <HeaderSearch
+            className="search search-panel"
+            id="mobile-search"
+            placeholder={settings.searchPlaceholder || 'Find something rare'}
+            autoFocus
+            onNavigate={closeOverlays}
+          />
         ) : null}
 
         {menuOpen ? (

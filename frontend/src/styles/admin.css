@@ -736,6 +736,7 @@ label.settings-checkbox input[type='radio'] {
   display: flex;
   gap: 12px;
   align-items: center;
+  min-width: 180px;
 }
 
 .products-table-product img {
