@@ -6,6 +6,7 @@ import { useHomeContent, type HeroSlide, type HomeContent } from '../context/Hom
 import { useProductCatalog } from '../context/ProductCatalogContext'
 import AdminProductsPage from './AdminProductsPage'
 import AdminOrdersPage from './AdminOrdersPage'
+import AdminCommercePage from './AdminCommercePage'
 import AdminSettingsPage from './AdminSettingsPage'
 import AdminSiteSettingsPage from './AdminSiteSettingsPage'
 import AdminUsersPage from './AdminUsersPage'
@@ -30,6 +31,10 @@ type Section =
   | 'products-categories'
   | 'products-tags'
   | 'orders-list'
+  | 'orders-customers'
+  | 'orders-payments'
+  | 'orders-reports'
+  | 'settings-checkout'
   | 'marketing-coupons'
   | 'marketing-templates'
   | 'pages-list'
@@ -42,6 +47,7 @@ type Section =
   | 'settings-header'
   | 'settings-footer'
   | 'settings-social'
+  | 'settings-shop-filters'
   | 'settings-seo'
 
 type AdminStats = {
@@ -110,7 +116,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Orders',
     icon: 'orders',
     group: 'SALES',
-    children: [{ id: 'orders-list', label: 'All Orders' }],
+    children: [
+      { id: 'orders-list', label: 'All Orders' },
+      { id: 'orders-customers', label: 'Customers' },
+      { id: 'orders-payments', label: 'Payments' },
+      { id: 'orders-reports', label: 'Reports' },
+    ],
   },
   {
     id: 'marketing',
@@ -144,6 +155,8 @@ const NAV_ITEMS: NavItem[] = [
       { id: 'settings-header', label: 'Header' },
       { id: 'settings-footer', label: 'Footer' },
       { id: 'settings-social', label: 'Social Media' },
+      { id: 'settings-shop-filters', label: 'Shop Filters' },
+      { id: 'settings-checkout', label: 'Checkout' },
       { id: 'settings-seo', label: 'SEO' },
       { id: 'settings-payment', label: 'Payments' },
       { id: 'settings-shipping', label: 'Shipping' },
@@ -243,6 +256,11 @@ const TITLES: Record<Section, string> = {
   'settings-header': 'Header Settings',
   'settings-footer': 'Footer Settings',
   'settings-social': 'Social Media',
+  'settings-shop-filters': 'Shop Filter Settings',
+  'settings-checkout': 'Checkout Settings',
+  'orders-customers': 'Customers',
+  'orders-payments': 'Payments',
+  'orders-reports': 'Reports',
   'settings-seo': 'SEO Settings',
 }
 
@@ -267,6 +285,11 @@ const SUBTITLES: Record<Section, string> = {
   'settings-header': 'Edit announcement bar, navigation, and header actions',
   'settings-footer': 'Manage footer menus, tagline, and copyright text',
   'settings-social': 'Set social profile URLs for header and footer',
+  'settings-shop-filters': 'Enable or disable shop filters for categories, collections, and price',
+  'settings-checkout': 'Guest checkout, login text, and shipping address headings',
+  'orders-customers': 'Customers from checkout, including contact and shipping details',
+  'orders-payments': 'Payment records for customer orders',
+  'orders-reports': 'Sales, payments, and product reports',
   'settings-seo': 'Control sitewide SEO and sitemap settings',
 }
 
@@ -828,6 +851,9 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
           {section === 'products-categories' && <AdminTaxonomyPage section="categories" />}
           {section === 'products-tags' && <AdminTaxonomyPage section="tags" />}
           {section === 'orders-list' && <AdminOrdersPage section="orders" />}
+          {section === 'orders-customers' && <AdminCommercePage section="customers" />}
+          {section === 'orders-payments' && <AdminCommercePage section="payments" />}
+          {section === 'orders-reports' && <AdminCommercePage section="reports" />}
           {section === 'marketing-coupons' && <AdminOrdersPage section="coupons" />}
           {section === 'marketing-templates' && <AdminEmailTemplatesPage />}
           {section === 'pages-list' && <AdminPagesPage />}
@@ -848,6 +874,12 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
           )}
           {section === 'settings-social' && user.role === 'admin' && (
             <AdminSiteSettingsPage section="social" />
+          )}
+          {section === 'settings-checkout' && user.role === 'admin' && (
+            <AdminSiteSettingsPage section="checkout" />
+          )}
+          {section === 'settings-shop-filters' && user.role === 'admin' && (
+            <AdminSiteSettingsPage section="shop-filters" />
           )}
           {section === 'settings-payment' && user.role === 'admin' && (
             <AdminSettingsPage section="payment" />

@@ -7,7 +7,10 @@ import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
 import { useProductCatalog } from '../context/ProductCatalogContext'
+import { useSiteSettings } from '../context/SiteSettingsContext'
+import { formatInr, type Product } from '../data/home'
 import { categoryShopHref, productMatchesCategory, slugifyCategory } from '../lib/shopPaths'
+import { flattenTaxonomyTree } from '../lib/taxonomyTree'
 import '../styles/mockup.css'
 import '../styles/shop.css'
 
@@ -35,9 +38,41 @@ type ShopTag = {
   name: string
 }
 
+function attributeParam(name: string) {
+  return `attr.${name}`
+}
+
+function productAttributeValues(product: Product, attributeName: string) {
+  const values = new Set<string>()
+  const wanted = attributeName.trim().toLowerCase()
+  for (const attribute of product.attributes ?? []) {
+    if (attribute.name.trim().toLowerCase() !== wanted || attribute.visible === false) continue
+    for (const term of attribute.terms ?? []) {
+      if (term.name.trim()) values.add(term.name.trim())
+    }
+  }
+  for (const variant of product.variants ?? []) {
+    for (const [name, value] of Object.entries(variant.attributes ?? {})) {
+      if (name.trim().toLowerCase() === wanted && value.trim()) values.add(value.trim())
+    }
+    if (wanted === 'size' && variant.size?.trim()) values.add(variant.size.trim())
+    if ((wanted === 'color' || wanted === 'colour') && variant.color?.trim()) {
+      values.add(variant.color.trim())
+    }
+  }
+  return values
+}
+
+function productIsOnSale(product: Product) {
+  if (product.mrp > product.price) return true
+  return (product.variants ?? []).some((variant) => variant.mrp > variant.price)
+}
+
 export default function ShopPage() {
   const { toast } = useCart()
   const { products } = useProductCatalog()
+  const { settings: siteSettings } = useSiteSettings()
+  const shopFilters = siteSettings.shopFilters
   const navigate = useNavigate()
   const { categorySlug: categoryFromPath } = useParams<{ categorySlug?: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -78,27 +113,40 @@ export default function ShopPage() {
   }, [])
 
   const categoryOptions = useMemo(() => {
-    if (taxonomyCategories.length > 0) {
-      return [
-        { slug: '', label: 'All Categories' },
-        ...taxonomyCategories.map((item) => ({
-          slug: item.slug,
-          label: item.label || item.name,
-        })),
-      ]
-    }
-    const fromProducts = Array.from(
-      new Map(
-        products.map((product) => [
-          slugifyCategory(product.category),
-          {
-            slug: slugifyCategory(product.category),
-            label: product.categoryLabel?.split('·')[0].trim() || product.category,
-          },
-        ]),
-      ).values(),
-    )
-    return [{ slug: '', label: 'All Categories' }, ...fromProducts]
+    const options =
+      taxonomyCategories.length > 0
+        ? flattenTaxonomyTree(
+            taxonomyCategories.map((item) => ({
+              ...item,
+              id: item.id ?? 0,
+            })),
+          ).map((item) => ({
+            slug: item.slug,
+            label: item.label || item.name,
+            depth: item.depth,
+          }))
+        : Array.from(
+            new Map(
+              products.map((product) => [
+                slugifyCategory(product.category),
+                {
+                  slug: slugifyCategory(product.category),
+                  label: product.categoryLabel?.split('·')[0].trim() || product.category,
+                  depth: 0,
+                },
+              ]),
+            ).values(),
+          )
+    const withCounts = options.map((item) => ({
+      ...item,
+      count: products.filter((product) =>
+        productMatchesCategory(product, item.slug, taxonomyCategories),
+      ).length,
+    }))
+    return [
+      { slug: '', label: 'All Categories', depth: 0, count: products.length },
+      ...withCounts,
+    ]
   }, [products, taxonomyCategories])
 
   const chips = useMemo(() => {
@@ -116,9 +164,91 @@ export default function ShopPage() {
     ]
   }, [products, taxonomyTags])
 
-  const activeChip = searchParams.get('filter') || 'All'
+  const activeChip = shopFilters.collections ? searchParams.get('filter') || 'All' : 'All'
   const activeCategory = categoryFromPath || searchParams.get('category') || ''
   const query = searchParams.get('q') || ''
+
+  const priceBounds = useMemo(() => {
+    if (products.length === 0) return { min: 0, max: 0 }
+    const prices = products.map((product) => product.price)
+    return {
+      min: Math.floor(Math.min(...prices)),
+      max: Math.ceil(Math.max(...prices)),
+    }
+  }, [products])
+
+  const parsePriceParam = (key: string, fallback: number) => {
+    const raw = searchParams.get(key)
+    if (raw === null || raw.trim() === '') return fallback
+    const value = Number(raw)
+    return Number.isFinite(value) ? value : fallback
+  }
+
+  const selectedMinPrice = Math.min(
+    Math.max(parsePriceParam('minPrice', priceBounds.min), priceBounds.min),
+    priceBounds.max,
+  )
+  const selectedMaxPrice = Math.max(
+    Math.min(parsePriceParam('maxPrice', priceBounds.max), priceBounds.max),
+    priceBounds.min,
+  )
+  const priceFilterActive =
+    shopFilters.price &&
+    (selectedMinPrice > priceBounds.min || selectedMaxPrice < priceBounds.max)
+
+  const saleFilterActive = shopFilters.sale && searchParams.get('sale') === '1'
+
+  const attributeGroups = useMemo(() => {
+    const scoped = activeCategory
+      ? products.filter((product) =>
+          productMatchesCategory(product, activeCategory, taxonomyCategories),
+        )
+      : products
+    const groups = new Map<string, { name: string; terms: string[] }>()
+    for (const product of scoped) {
+      const names = new Set<string>()
+      for (const attribute of product.attributes ?? []) {
+        if (attribute.visible === false || !attribute.name.trim()) continue
+        names.add(attribute.name.trim())
+      }
+      for (const variant of product.variants ?? []) {
+        for (const name of Object.keys(variant.attributes ?? {})) {
+          if (name.trim()) names.add(name.trim())
+        }
+        if (variant.size?.trim()) names.add('Size')
+        if (variant.color?.trim()) names.add('Color')
+      }
+      for (const name of names) {
+        const key = name.toLowerCase()
+        const group = groups.get(key) ?? { name, terms: [] }
+        for (const value of productAttributeValues(product, name)) {
+          if (!group.terms.some((term) => term.toLowerCase() === value.toLowerCase())) {
+            group.terms.push(value)
+          }
+        }
+        if (group.terms.length > 0) groups.set(key, group)
+      }
+    }
+    return [...groups.values()]
+  }, [products, activeCategory, taxonomyCategories])
+
+  const selectedAttributes = useMemo(() => {
+    const selected = new Map<string, string[]>()
+    if (!shopFilters.attributes) return selected
+    for (const group of attributeGroups) {
+      const values = searchParams
+        .getAll(attributeParam(group.name))
+        .flatMap((value) => value.split(','))
+        .map((value) => value.trim())
+        .filter(Boolean)
+      if (values.length > 0) selected.set(group.name, values)
+    }
+    return selected
+  }, [attributeGroups, searchParams, shopFilters.attributes])
+
+  const attributeFilterKey = [...selectedAttributes.entries()]
+    .map(([name, values]) => `${name}:${values.join(',')}`)
+    .join('|')
 
   useEffect(() => {
     if (!filtersOpen) return
@@ -149,6 +279,47 @@ export default function ShopPage() {
     navigate(`${categoryShopHref(slug)}${queryString ? `?${queryString}` : ''}`)
   }
 
+  const toggleAttributeValue = (name: string, value: string) => {
+    const next = new URLSearchParams(searchParams)
+    const key = attributeParam(name)
+    const current = next
+      .getAll(key)
+      .flatMap((item) => item.split(','))
+      .map((item) => item.trim())
+      .filter(Boolean)
+    const exists = current.some((item) => item.toLowerCase() === value.toLowerCase())
+    const updated = exists
+      ? current.filter((item) => item.toLowerCase() !== value.toLowerCase())
+      : [...current, value]
+    next.delete(key)
+    for (const item of updated) next.append(key, item)
+    setSearchParams(next, { replace: true })
+  }
+
+  const toggleSaleFilter = (enabled: boolean) => {
+    const next = new URLSearchParams(searchParams)
+    if (enabled) next.set('sale', '1')
+    else next.delete('sale')
+    setSearchParams(next, { replace: true })
+  }
+
+  const clearParam = (key: string) => {
+    const next = new URLSearchParams(searchParams)
+    next.delete(key)
+    setSearchParams(next, { replace: true })
+  }
+
+  const setPriceRange = (min: number, max: number) => {
+    const next = new URLSearchParams(searchParams)
+    const low = Math.min(min, max)
+    const high = Math.max(min, max)
+    if (low <= priceBounds.min) next.delete('minPrice')
+    else next.set('minPrice', String(Math.round(low)))
+    if (high >= priceBounds.max) next.delete('maxPrice')
+    else next.set('maxPrice', String(Math.round(high)))
+    setSearchParams(next, { replace: true })
+  }
+
   const visibleProducts = useMemo(() => {
     let list = [...products]
 
@@ -161,6 +332,25 @@ export default function ShopPage() {
     if (activeCategory) {
       list = list.filter((product) =>
         productMatchesCategory(product, activeCategory, taxonomyCategories),
+      )
+    }
+
+    if (priceFilterActive) {
+      list = list.filter(
+        (product) => product.price >= selectedMinPrice && product.price <= selectedMaxPrice,
+      )
+    }
+
+    if (saleFilterActive) {
+      list = list.filter(productIsOnSale)
+    }
+
+    for (const [name, values] of selectedAttributes) {
+      const wanted = values.map((value) => value.toLowerCase())
+      list = list.filter((product) =>
+        [...productAttributeValues(product, name)].some((value) =>
+          wanted.includes(value.toLowerCase()),
+        ),
       )
     }
 
@@ -190,10 +380,22 @@ export default function ShopPage() {
     }
 
     return list
-  }, [activeChip, activeCategory, query, sort, products, taxonomyCategories])
+  }, [
+    activeChip,
+    activeCategory,
+    query,
+    sort,
+    products,
+    taxonomyCategories,
+    priceFilterActive,
+    selectedMinPrice,
+    selectedMaxPrice,
+    saleFilterActive,
+    selectedAttributes,
+  ])
 
   // The page resets to 1 whenever the result set changes (filter/category/query/sort).
-  const resultKey = `${activeChip}|${activeCategory}|${query}|${sort}`
+  const resultKey = `${activeChip}|${activeCategory}|${query}|${sort}|${selectedMinPrice}|${selectedMaxPrice}|${priceFilterActive}|${saleFilterActive}|${attributeFilterKey}`
   const page = pagination.key === resultKey ? pagination.page : 1
   const pageCount = Math.max(1, Math.ceil(visibleProducts.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
@@ -215,6 +417,46 @@ export default function ShopPage() {
     'Shop All'
 
   const canonicalPath = activeCategory ? categoryShopHref(activeCategory) : '/shop'
+
+  const activeChips: { key: string; label: string; clear: () => void }[] = []
+  if (activeCategory && shopFilters.categories) {
+    activeChips.push({
+      key: 'category',
+      label: activeCategoryLabel,
+      clear: () => setCategory(''),
+    })
+  }
+  if (activeChip !== 'All') {
+    activeChips.push({
+      key: 'collection',
+      label: activeChip,
+      clear: () => setFilter('All'),
+    })
+  }
+  if (priceFilterActive) {
+    activeChips.push({
+      key: 'price',
+      label: `${formatInr(selectedMinPrice)} – ${formatInr(selectedMaxPrice)}`,
+      clear: () => setPriceRange(priceBounds.min, priceBounds.max),
+    })
+  }
+  for (const [name, values] of selectedAttributes) {
+    for (const value of values) {
+      activeChips.push({
+        key: `attr-${name}-${value}`,
+        label: `${name}: ${value}`,
+        clear: () => toggleAttributeValue(name, value),
+      })
+    }
+  }
+  if (saleFilterActive) {
+    activeChips.push({
+      key: 'sale',
+      label: 'On sale',
+      clear: () => clearParam('sale'),
+    })
+  }
+  const activeFilterCount = activeChips.length
 
   return (
     <>
@@ -273,22 +515,109 @@ export default function ShopPage() {
               </button>
             </div>
             <div className="shop-side-body">
-              <div className="shop-side-block">
-                <h2>Categories</h2>
+              {shopFilters.categories ? (
+              <div className="shop-side-block shop-category-filter">
+                <h2>Category</h2>
                 <ul>
-                  {categoryOptions.map((category) => (
-                    <li key={category.slug || 'all'}>
-                      <button
-                        type="button"
-                        className={activeCategory === category.slug ? 'on' : undefined}
-                        onClick={() => setCategory(category.slug)}
-                      >
-                        {category.label}
-                      </button>
-                    </li>
-                  ))}
+                  {categoryOptions.map((category) => {
+                    const selected = category.slug
+                      ? slugifyCategory(activeCategory) === slugifyCategory(category.slug)
+                      : !activeCategory
+                    return (
+                      <li key={category.slug || 'all'}>
+                        <button
+                          type="button"
+                          className={selected ? 'on' : undefined}
+                          style={category.depth ? { paddingLeft: 12 + category.depth * 14 } : undefined}
+                          onClick={() => setCategory(category.slug)}
+                        >
+                          <span>{category.label}</span>
+                          <span className="shop-filter-count">{category.count}</span>
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
+              ) : null}
+              {shopFilters.price && priceBounds.max > priceBounds.min ? (
+                <div className="shop-side-block shop-price-filter">
+                  <h2>Price</h2>
+                  <p className="shop-price-values">
+                    {formatInr(selectedMinPrice)} – {formatInr(selectedMaxPrice)}
+                  </p>
+                  <label>
+                    <span>Minimum price</span>
+                    <input
+                      type="range"
+                      min={priceBounds.min}
+                      max={priceBounds.max}
+                      step={1}
+                      value={selectedMinPrice}
+                      onChange={(event) => {
+                        const next = Number(event.target.value)
+                        setPriceRange(Math.min(next, selectedMaxPrice), selectedMaxPrice)
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <span>Maximum price</span>
+                    <input
+                      type="range"
+                      min={priceBounds.min}
+                      max={priceBounds.max}
+                      step={1}
+                      value={selectedMaxPrice}
+                      onChange={(event) => {
+                        const next = Number(event.target.value)
+                        setPriceRange(selectedMinPrice, Math.max(next, selectedMinPrice))
+                      }}
+                    />
+                  </label>
+                  <div className="shop-price-inputs">
+                    <label>
+                      Min (₹)
+                      <input
+                        type="number"
+                        min={priceBounds.min}
+                        max={priceBounds.max}
+                        value={selectedMinPrice}
+                        onChange={(event) =>
+                          setPriceRange(
+                            Math.min(Number(event.target.value) || priceBounds.min, selectedMaxPrice),
+                            selectedMaxPrice,
+                          )
+                        }
+                      />
+                    </label>
+                    <label>
+                      Max (₹)
+                      <input
+                        type="number"
+                        min={priceBounds.min}
+                        max={priceBounds.max}
+                        value={selectedMaxPrice}
+                        onChange={(event) =>
+                          setPriceRange(
+                            selectedMinPrice,
+                            Math.max(Number(event.target.value) || priceBounds.max, selectedMinPrice),
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                  {priceFilterActive ? (
+                    <button
+                      type="button"
+                      className="shop-price-reset"
+                      onClick={() => setPriceRange(priceBounds.min, priceBounds.max)}
+                    >
+                      Reset price
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {shopFilters.collections ? (
               <div className="shop-side-block">
                 <h2>Collections</h2>
                 <div className="chips shop-chips">
@@ -304,6 +633,64 @@ export default function ShopPage() {
                   ))}
                 </div>
               </div>
+              ) : null}
+              {shopFilters.attributes
+                ? attributeGroups.map((group) => (
+                    <div className="shop-side-block shop-check-filter" key={group.name}>
+                      <h2>{group.name}</h2>
+                      <ul>
+                        {group.terms.map((term) => {
+                          const checked = (selectedAttributes.get(group.name) ?? []).some(
+                            (value) => value.toLowerCase() === term.toLowerCase(),
+                          )
+                          return (
+                            <li key={term}>
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleAttributeValue(group.name, term)}
+                                />
+                                <span>{term}</span>
+                              </label>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </div>
+                  ))
+                : null}
+              {shopFilters.sale ? (
+                <div className="shop-side-block shop-check-filter">
+                  <h2>Sale</h2>
+                  <ul>
+                    <li>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={saleFilterActive}
+                          onChange={(event) => toggleSaleFilter(event.target.checked)}
+                        />
+                        <span>On sale</span>
+                        <span className="shop-filter-count">
+                          {
+                            products.filter(
+                              (product) =>
+                                productIsOnSale(product) &&
+                                (!activeCategory ||
+                                  productMatchesCategory(
+                                    product,
+                                    activeCategory,
+                                    taxonomyCategories,
+                                  )),
+                            ).length
+                          }
+                        </span>
+                      </label>
+                    </li>
+                  </ul>
+                </div>
+              ) : null}
             </div>
             <button
               type="button"
@@ -346,9 +733,7 @@ export default function ShopPage() {
                     <path d="M4 5h16l-6 7v7l-4-2v-5z" />
                   </svg>
                   <span>Filters</span>
-                  {activeCategory || activeChip !== 'All' ? (
-                    <b>{(activeCategory ? 1 : 0) + (activeChip !== 'All' ? 1 : 0)}</b>
-                  ) : null}
+                  {activeFilterCount > 0 ? <b>{activeFilterCount}</b> : null}
                 </button>
                 <label className="shop-sort">
                   <span>Sort by</span>
@@ -365,6 +750,23 @@ export default function ShopPage() {
                 </label>
               </div>
             </div>
+
+            {activeChips.length > 0 ? (
+              <div className="shop-active-filters" aria-label="Active filters">
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    className="shop-active-filter"
+                    onClick={chip.clear}
+                    aria-label={`Remove ${chip.label} filter`}
+                  >
+                    {chip.label}
+                    <span aria-hidden="true">×</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
 
             {visibleProducts.length === 0 ? (
               <div className="shop-empty">

@@ -74,6 +74,11 @@ export default function AccountPage() {
           firstName: profile.firstName,
           lastName: profile.lastName,
           phone: profile.phone,
+          address: profile.address ?? '',
+          city: profile.city ?? '',
+          state: profile.state ?? '',
+          pin: profile.pin ?? '',
+          country: profile.country ?? 'India',
         }),
       })
       if (!response.ok) throw new Error(await readError(response))
@@ -95,7 +100,7 @@ export default function AccountPage() {
         <div className="account-heading">
           <div>
             <span className="account-eyebrow">MY ACCOUNT</span>
-            <h1>Hello, {customer.firstName}.</h1>
+            <h1>Hello, {customer.firstName || customer.email}.</h1>
             <p>Manage your details, view orders and keep shopping rare.</p>
           </div>
           <button type="button" onClick={() => void logout()}>Sign out</button>
@@ -103,8 +108,14 @@ export default function AccountPage() {
 
         <div className="account-layout">
           <aside className="account-sidebar">
-            <div className="account-avatar">{customer.firstName.slice(0, 1).toUpperCase()}</div>
-            <strong>{customer.firstName} {customer.lastName}</strong>
+            <div className="account-avatar">
+              {(customer.firstName || customer.email).slice(0, 1).toUpperCase()}
+            </div>
+            <strong>
+              {customer.firstName || customer.lastName
+                ? `${customer.firstName} ${customer.lastName}`.trim()
+                : customer.email}
+            </strong>
             <small>{customer.email}</small>
             <nav>
               <button type="button" className={section === 'dashboard' ? 'active' : undefined} onClick={() => setSection('dashboard')}>Dashboard</button>
@@ -207,6 +218,46 @@ export default function AccountPage() {
                       onChange={(event) => setProfile({ ...profile, phone: event.target.value })}
                     />
                   </label>
+                  <label>
+                    Address
+                    <input
+                      value={profile.address ?? ''}
+                      autoComplete="street-address"
+                      onChange={(event) => setProfile({ ...profile, address: event.target.value })}
+                    />
+                  </label>
+                  <div className="account-field-grid">
+                    <label>
+                      City
+                      <input
+                        value={profile.city ?? ''}
+                        onChange={(event) => setProfile({ ...profile, city: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      State
+                      <input
+                        value={profile.state ?? ''}
+                        onChange={(event) => setProfile({ ...profile, state: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      PIN code
+                      <input
+                        value={profile.pin ?? ''}
+                        inputMode="numeric"
+                        maxLength={6}
+                        onChange={(event) => setProfile({ ...profile, pin: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Country
+                      <input
+                        value={profile.country ?? 'India'}
+                        onChange={(event) => setProfile({ ...profile, country: event.target.value })}
+                      />
+                    </label>
+                  </div>
                   <button type="submit" className="account-primary-button" disabled={busy}>
                     {busy ? 'Saving…' : 'Save changes'}
                   </button>

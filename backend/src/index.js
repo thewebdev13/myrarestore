@@ -412,7 +412,8 @@ async function getAdminFromRequest(req) {
 
   if (!['admin', 'manager'].includes(claims.role) || !/^\d+$/.test(claims.sub)) return null
   const { rows } = await pool.query(
-    "SELECT id, email, role FROM users WHERE id = $1 AND role IN ('admin', 'manager')",
+    `SELECT id, email, role, first_name, last_name, phone, address, city, state, pin, country
+       FROM users WHERE id = $1 AND role IN ('admin', 'manager')`,
     [claims.sub],
   )
   return rows[0] ?? null
@@ -434,12 +435,56 @@ async function getCustomerFromRequest(req) {
 
   if (claims.role !== 'customer' || !/^\d+$/.test(claims.sub)) return null
   const { rows } = await pool.query(
-    `SELECT id, email, role, first_name, last_name, phone
+    `SELECT id, email, role, first_name, last_name, phone, address, city, state, pin, country
        FROM users
       WHERE id = $1 AND role = 'customer'`,
     [claims.sub],
   )
   return rows[0] ?? null
+}
+
+function storefrontAccount(user) {
+  if (!user) return null
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    firstName: user.first_name || '',
+    lastName: user.last_name || '',
+    phone: user.phone || '',
+    address: user.address || '',
+    city: user.city || '',
+    state: user.state || '',
+    pin: user.pin || '',
+    country: user.country || 'India',
+  }
+}
+
+async function withCheckoutAddress(user) {
+  const account = storefrontAccount(user)
+  if (!account) return null
+  if (account.address && account.pin) return account
+  const { rows } = await pool.query(
+    `SELECT customer
+       FROM orders
+      WHERE customer_id = $1 OR lower(customer->>'email') = lower($2)
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [user.id, user.email],
+  )
+  const previous = rows[0]?.customer
+  if (!previous || typeof previous !== 'object') return account
+  return {
+    ...account,
+    firstName: account.firstName || previous.firstName || '',
+    lastName: account.lastName || previous.lastName || '',
+    phone: account.phone || previous.phone || '',
+    address: account.address || previous.address || '',
+    city: account.city || previous.city || '',
+    state: account.state || previous.state || '',
+    pin: account.pin || previous.pin || '',
+    country: account.country || previous.country || 'India',
+  }
 }
 
 async function requireCustomer(req, res, next) {
@@ -529,16 +574,7 @@ app.get('/api/auth/status', async (req, res) => {
     user: adminUser
       ? { id: adminUser.id, email: adminUser.email, role: adminUser.role }
       : null,
-    customer: customerUser
-      ? {
-          id: customerUser.id,
-          email: customerUser.email,
-          role: customerUser.role,
-          firstName: customerUser.first_name,
-          lastName: customerUser.last_name,
-          phone: customerUser.phone,
-        }
-      : null,
+    customer: await withCheckoutAddress(customerUser || adminUser),
   })
 })
 
@@ -735,22 +771,26 @@ app.post('/api/account/reset-password', passwordResetLimiter, async (req, res) =
 
 app.post('/api/account/logout', (_req, res) => {
   clearCustomerCookie(res)
+  clearAdminCookie(res)
   res.status(204).end()
 })
 
-app.get('/api/account/profile', requireCustomer, (req, res) => {
-  const user = req.customerUser
-  res.json({
-    id: user.id,
-    email: user.email,
-    role: user.role,
-    firstName: user.first_name,
-    lastName: user.last_name,
-    phone: user.phone,
-  })
+async function requireStorefrontAccount(req, res, next) {
+  try {
+    const user = (await getCustomerFromRequest(req)) || (await getAdminFromRequest(req))
+    if (!user) return res.status(401).json({ error: 'Please sign in to your account.' })
+    req.customerUser = user
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+app.get('/api/account/profile', requireStorefrontAccount, async (req, res) => {
+  res.json(await withCheckoutAddress(req.customerUser))
 })
 
-app.put('/api/account/profile', requireCustomer, async (req, res) => {
+app.put('/api/account/profile', requireStorefrontAccount, async (req, res) => {
   const firstName = typeof req.body?.firstName === 'string' ? req.body.firstName.trim() : ''
   const lastName = typeof req.body?.lastName === 'string' ? req.body.lastName.trim() : ''
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : ''
@@ -760,26 +800,29 @@ app.put('/api/account/profile', requireCustomer, async (req, res) => {
   if (phone.length > 30) {
     return res.status(400).json({ error: 'Phone number is too long.' })
   }
+  const text = (key, max, fallback = '') =>
+    typeof req.body?.[key] === 'string' ? req.body[key].trim().slice(0, max) : fallback
+  const address = text('address', 300, req.customerUser.address || '')
+  const city = text('city', 100, req.customerUser.city || '')
+  const state = text('state', 100, req.customerUser.state || '')
+  const pin = text('pin', 10, req.customerUser.pin || '')
+  const country = text('country', 100, req.customerUser.country || 'India') || 'India'
+  if (pin && !/^[0-9]{6}$/.test(pin)) {
+    return res.status(400).json({ error: 'PIN code must contain 6 digits.' })
+  }
 
   const { rows } = await pool.query(
     `UPDATE users
-        SET first_name = $1, last_name = $2, phone = $3
-      WHERE id = $4 AND role = 'customer'
-      RETURNING id, email, role, first_name, last_name, phone`,
-    [firstName, lastName, phone, req.customerUser.id],
+        SET first_name = $1, last_name = $2, phone = $3,
+            address = $4, city = $5, state = $6, pin = $7, country = $8
+      WHERE id = $9
+      RETURNING id, email, role, first_name, last_name, phone, address, city, state, pin, country`,
+    [firstName, lastName, phone, address, city, state, pin, country, req.customerUser.id],
   )
-  const user = rows[0]
-  res.json({
-    id: user.id,
-    email: user.email,
-    role: user.role,
-    firstName: user.first_name,
-    lastName: user.last_name,
-    phone: user.phone,
-  })
+  res.json(storefrontAccount(rows[0]))
 })
 
-app.get('/api/account/orders', requireCustomer, async (req, res) => {
+app.get('/api/account/orders', requireStorefrontAccount, async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, amount_paise, subtotal_paise, shipping_paise, discount_paise,
             coupon_code, currency, payment_method, status, items,
@@ -1179,7 +1222,14 @@ app.post('/api/orders', async (req, res) => {
   }
   const amountPaise = subtotalPaise + shippingPaise - discountPaise
   const orderId = createOrderId()
-  const customerUser = await getCustomerFromRequest(req)
+  const customerUser = (await getCustomerFromRequest(req)) || (await getAdminFromRequest(req))
+  if (!customerUser) {
+    const siteRows = await pool.query('SELECT * FROM site_settings WHERE id = 1')
+    const site = toSiteSettings(siteRows.rows[0])
+    if (site.checkout?.allowGuestCheckout === false) {
+      return res.status(401).json({ error: 'Please log in to place your order.' })
+    }
+  }
 
   let razorpayOrderId = null
   if (paymentMethod === 'razorpay') {
@@ -1197,9 +1247,9 @@ app.post('/api/orders', async (req, res) => {
     `INSERT INTO orders (
        id, razorpay_order_id, amount_paise, currency, payment_method,
        subtotal_paise, shipping_paise, discount_paise, coupon_code,
-       customer_id, shipping_provider, status, customer, items
+       customer_id, shipping_provider, status, customer, items, customer_ip
      )
-     VALUES ($1, $2, $3, 'INR', $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb)
+     VALUES ($1, $2, $3, 'INR', $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14)
      RETURNING id, amount_paise, currency, payment_method, subtotal_paise,
                shipping_paise, discount_paise, coupon_code, status, razorpay_order_id`,
     [
@@ -1216,6 +1266,7 @@ app.post('/api/orders', async (req, res) => {
       paymentMethod === 'cod' ? 'cod_confirmed' : 'pending',
       JSON.stringify(req.body.customer),
       JSON.stringify(items),
+      String(req.ip || '').replace(/^::ffff:/, '').slice(0, 64),
     ],
   )
 
@@ -1223,6 +1274,33 @@ app.post('/api/orders', async (req, res) => {
     await pool.query(
       'UPDATE coupons SET used_count = used_count + 1, updated_at = NOW() WHERE code = $1',
       [couponCode],
+    )
+  }
+
+  if (customerUser) {
+    const details = req.body.customer
+    await pool.query(
+      `UPDATE users
+          SET first_name = CASE WHEN first_name = '' THEN $1 ELSE first_name END,
+              last_name = CASE WHEN last_name = '' THEN $2 ELSE last_name END,
+              phone = $3,
+              address = $4,
+              city = $5,
+              state = $6,
+              pin = $7,
+              country = $8
+        WHERE id = $9`,
+      [
+        String(details.firstName || '').trim(),
+        String(details.lastName || '').trim(),
+        String(details.phone || '').trim(),
+        String(details.address || '').trim(),
+        String(details.city || '').trim(),
+        String(details.state || '').trim(),
+        String(details.pin || '').trim(),
+        String(details.country || 'India').trim() || 'India',
+        customerUser.id,
+      ],
     )
   }
 
@@ -1675,12 +1753,390 @@ app.get('/api/admin/orders', requireStaff, requirePermission('orders:manage'), a
   const { rows } = await pool.query(
     `SELECT id, amount_paise, subtotal_paise, shipping_paise, discount_paise,
             coupon_code, currency, payment_method, status, customer, items,
-            fulfillment_status, shipping_provider, tracking_number, created_at
+            fulfillment_status, shipping_provider, tracking_number, created_at,
+            customer_id, razorpay_order_id, razorpay_payment_id, updated_at,
+            customer_ip, trashed, billing, custom_fields
        FROM orders
       ORDER BY created_at DESC
-      LIMIT 500`,
+      LIMIT 2000`,
   )
   res.json(rows)
+})
+
+const ORDER_EDIT_COLUMNS = `id, amount_paise, subtotal_paise, shipping_paise, discount_paise,
+  coupon_code, currency, payment_method, status, customer, items,
+  fulfillment_status, shipping_provider, tracking_number, created_at,
+  customer_id, razorpay_order_id, razorpay_payment_id, updated_at,
+  customer_ip, trashed, billing, custom_fields`
+
+app.get('/api/admin/orders/:id/notes', requireStaff, requirePermission('orders:manage'), async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, content, visibility, author, created_at
+       FROM order_notes
+      WHERE order_id = $1
+      ORDER BY created_at DESC, id DESC`,
+    [req.params.id],
+  )
+  res.json(rows)
+})
+
+app.post('/api/admin/orders/:id/notes', requireStaff, requirePermission('orders:manage'), async (req, res) => {
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
+  const visibility = req.body?.visibility === 'customer' ? 'customer' : 'private'
+  if (!content || content.length > 2000) {
+    return res.status(400).json({ error: 'Enter a note of up to 2,000 characters.' })
+  }
+  const order = await pool.query('SELECT id FROM orders WHERE id = $1', [req.params.id])
+  if (order.rowCount === 0) return res.status(404).json({ error: 'Order not found.' })
+  const author = req.adminUser?.email || 'Admin'
+  const { rows } = await pool.query(
+    `INSERT INTO order_notes (order_id, content, visibility, author)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, content, visibility, author, created_at`,
+    [req.params.id, content, visibility, author],
+  )
+  res.status(201).json(rows[0])
+})
+
+app.delete('/api/admin/orders/:id/notes/:noteId', requireStaff, requirePermission('orders:manage'), async (req, res) => {
+  const { rowCount } = await pool.query(
+    'DELETE FROM order_notes WHERE id = $1 AND order_id = $2',
+    [req.params.noteId, req.params.id],
+  )
+  if (!rowCount) return res.status(404).json({ error: 'Note not found.' })
+  res.status(204).end()
+})
+
+app.put('/api/admin/orders/:id', requireStaff, requirePermission('orders:manage'), async (req, res) => {
+  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'failed', 'cancelled', 'refunded']
+  const status = req.body?.status
+  if (!allowedStatuses.includes(status)) {
+    return res.status(400).json({ error: 'Order status is invalid.' })
+  }
+  const current = await pool.query(
+    `SELECT ${ORDER_EDIT_COLUMNS} FROM orders WHERE id = $1`,
+    [req.params.id],
+  )
+  if (current.rowCount === 0) return res.status(404).json({ error: 'Order not found.' })
+  const existing = current.rows[0]
+
+  const cleanAddress = (input, fallback) => {
+    const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+    const base = fallback && typeof fallback === 'object' ? fallback : {}
+    const result = { ...base }
+    for (const [key, max] of Object.entries({
+      email: 254,
+      phone: 30,
+      firstName: 80,
+      lastName: 80,
+      address: 300,
+      city: 100,
+      state: 100,
+      pin: 10,
+      country: 100,
+    })) {
+      if (typeof source[key] === 'string') result[key] = source[key].trim().slice(0, max)
+    }
+    return result
+  }
+
+  const customer = cleanAddress(req.body?.customer, existing.customer)
+  const billing = cleanAddress(req.body?.billing, existing.billing || existing.customer)
+  let createdAt = existing.created_at
+  if (typeof req.body?.createdAt === 'string' && req.body.createdAt.trim()) {
+    const parsed = new Date(req.body.createdAt)
+    if (Number.isNaN(parsed.getTime())) {
+      return res.status(400).json({ error: 'Order date is invalid.' })
+    }
+    createdAt = parsed.toISOString()
+  }
+
+  let customerId = existing.customer_id
+  if (req.body?.customerId === null || req.body?.customerId === '') customerId = null
+  else if (req.body?.customerId !== undefined) {
+    if (!/^\d+$/.test(String(req.body.customerId))) {
+      return res.status(400).json({ error: 'Customer is invalid.' })
+    }
+    const user = await pool.query('SELECT id FROM users WHERE id = $1', [req.body.customerId])
+    if (user.rowCount === 0) return res.status(400).json({ error: 'Customer was not found.' })
+    customerId = req.body.customerId
+  }
+
+  const customFields = Array.isArray(req.body?.customFields)
+    ? req.body.customFields
+        .filter((field) => field && typeof field === 'object')
+        .slice(0, 50)
+        .map((field) => ({
+          name: String(field.name || '').trim().slice(0, 100),
+          value: String(field.value || '').slice(0, 1000),
+        }))
+        .filter((field) => field.name)
+    : existing.custom_fields
+
+  const trashed = typeof req.body?.trashed === 'boolean' ? req.body.trashed : existing.trashed
+
+  const { rows } = await pool.query(
+    `UPDATE orders
+        SET status = $1,
+            customer = $2::jsonb,
+            billing = $3::jsonb,
+            created_at = $4,
+            customer_id = $5,
+            custom_fields = $6::jsonb,
+            trashed = $7,
+            updated_at = NOW()
+      WHERE id = $8
+      RETURNING ${ORDER_EDIT_COLUMNS}`,
+    [
+      status,
+      JSON.stringify(customer),
+      JSON.stringify(billing),
+      createdAt,
+      customerId,
+      JSON.stringify(customFields || []),
+      trashed,
+      req.params.id,
+    ],
+  )
+
+  if (existing.status !== status) {
+    await pool.query(
+      `INSERT INTO order_notes (order_id, content, visibility, author)
+       VALUES ($1, $2, 'private', $3)`,
+      [
+        req.params.id,
+        `Order status changed from ${existing.status.replace('_', ' ')} to ${status.replace('_', ' ')}.`,
+        req.adminUser?.email || 'System',
+      ],
+    )
+  }
+  res.json(rows[0])
+})
+
+app.post('/api/admin/orders/:id/actions', requireStaff, requirePermission('orders:manage'), async (req, res) => {
+  const action = req.body?.action
+  const { rows } = await pool.query(`SELECT ${ORDER_EDIT_COLUMNS} FROM orders WHERE id = $1`, [req.params.id])
+  if (!rows[0]) return res.status(404).json({ error: 'Order not found.' })
+  const order = rows[0]
+  const messages = {
+    email_invoice: 'Order details email requested for the customer.',
+    resend_notification: 'New order notification resend requested.',
+  }
+  if (!messages[action]) return res.status(400).json({ error: 'Choose an order action.' })
+
+  let sent = false
+  if (action === 'email_invoice' && order.customer?.email) {
+    try {
+      const { sendTemplatedEmail } = require('./mail')
+      if (typeof sendTemplatedEmail === 'function') {
+        const result = await sendTemplatedEmail(
+          {
+            to: order.customer.email,
+            key: 'order_confirmation',
+            vars: {
+              orderId: order.id,
+              firstName: order.customer.firstName || 'there',
+              orderTotal: `₹${(order.amount_paise / 100).toLocaleString('en-IN')}`,
+            },
+          },
+          process.env.JWT_SECRET,
+        )
+        sent = Boolean(result?.sent)
+      }
+    } catch (error) {
+      console.error('Order email failed:', error.message)
+    }
+  }
+
+  const content = sent
+    ? `Order details emailed to ${order.customer.email}.`
+    : `${messages[action]} The email was not sent because email delivery is unavailable or no template is configured.`
+  const note = await pool.query(
+    `INSERT INTO order_notes (order_id, content, visibility, author)
+     VALUES ($1, $2, 'private', $3)
+     RETURNING id, content, visibility, author, created_at`,
+    [order.id, content, req.adminUser?.email || 'System'],
+  )
+  res.json({ sent, note: note.rows[0], message: content })
+})
+
+app.post('/api/admin/orders/bulk', requireStaff, requirePermission('orders:manage'), async (req, res) => {
+  const ids = Array.isArray(req.body?.ids)
+    ? req.body.ids.filter((id) => typeof id === 'string' && id.length <= 80)
+    : []
+  const status = req.body?.status
+  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'failed', 'cancelled', 'refunded']
+  if (ids.length === 0 || ids.length > 500) {
+    return res.status(400).json({ error: 'Select at least one order.' })
+  }
+  if (!allowedStatuses.includes(status)) {
+    return res.status(400).json({ error: 'Order status is invalid.' })
+  }
+  const { rows } = await pool.query(
+    `UPDATE orders SET status = $1, updated_at = NOW()
+      WHERE id = ANY($2::text[])
+      RETURNING id, status`,
+    [status, ids],
+  )
+  res.json({ updated: rows.length, orders: rows })
+})
+
+app.get('/api/admin/customers', requireStaff, requirePermission('orders:manage'), async (_req, res) => {
+  const { rows: users } = await pool.query(
+    `SELECT id, email, role, first_name, last_name, phone, address, city, state, pin, country, created_at
+       FROM users
+      ORDER BY created_at DESC`,
+  )
+  const { rows: orders } = await pool.query(
+    `SELECT id, customer_id, customer, amount_paise, status, payment_method, created_at
+       FROM orders
+      ORDER BY created_at DESC`,
+  )
+  const customers = new Map()
+  for (const user of users) {
+    customers.set(`user:${user.id}`, {
+      key: `user:${user.id}`,
+      id: String(user.id),
+      registered: true,
+      role: user.role,
+      email: user.email,
+      firstName: user.first_name || '',
+      lastName: user.last_name || '',
+      phone: user.phone || '',
+      address: user.address || '',
+      city: user.city || '',
+      state: user.state || '',
+      pin: user.pin || '',
+      country: user.country || '',
+      createdAt: user.created_at,
+      orders: 0,
+      spentPaise: 0,
+      lastOrderAt: null,
+      orderIds: [],
+    })
+  }
+  const byEmail = new Map()
+  for (const customer of customers.values()) byEmail.set(customer.email.toLowerCase(), customer)
+
+  for (const order of orders) {
+    const details = order.customer && typeof order.customer === 'object' ? order.customer : {}
+    const email = String(details.email || '').trim().toLowerCase()
+    let customer = order.customer_id ? customers.get(`user:${order.customer_id}`) : undefined
+    if (!customer && email) customer = byEmail.get(email)
+    if (!customer) {
+      const key = email ? `guest:${email}` : `guest:${order.id}`
+      customer = {
+        key,
+        id: null,
+        registered: false,
+        role: 'guest',
+        email: details.email || '',
+        firstName: details.firstName || '',
+        lastName: details.lastName || '',
+        phone: details.phone || '',
+        address: details.address || '',
+        city: details.city || '',
+        state: details.state || '',
+        pin: details.pin || '',
+        country: details.country || '',
+        createdAt: order.created_at,
+        orders: 0,
+        spentPaise: 0,
+        lastOrderAt: null,
+        orderIds: [],
+      }
+      customers.set(key, customer)
+      if (email) byEmail.set(email, customer)
+    }
+    if (!customer.address && details.address) customer.address = details.address
+    if (!customer.city && details.city) customer.city = details.city
+    if (!customer.state && details.state) customer.state = details.state
+    if (!customer.pin && details.pin) customer.pin = details.pin
+    if (!customer.phone && details.phone) customer.phone = details.phone
+    if (!customer.firstName && details.firstName) customer.firstName = details.firstName
+    if (!customer.lastName && details.lastName) customer.lastName = details.lastName
+    customer.orders += 1
+    customer.orderIds.push(order.id)
+    if (['paid', 'cod_confirmed'].includes(order.status)) customer.spentPaise += order.amount_paise
+    if (!customer.lastOrderAt || new Date(order.created_at) > new Date(customer.lastOrderAt)) {
+      customer.lastOrderAt = order.created_at
+    }
+  }
+
+  res.json(
+    [...customers.values()].filter(
+      (customer) => customer.role === 'customer' || customer.orders > 0,
+    ),
+  )
+})
+
+app.get('/api/admin/payments', requireStaff, requirePermission('orders:manage'), async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, amount_paise, currency, payment_method, status, customer,
+            razorpay_order_id, razorpay_payment_id, created_at, updated_at
+       FROM orders
+      ORDER BY created_at DESC
+      LIMIT 2000`,
+  )
+  res.json(rows)
+})
+
+app.get('/api/admin/reports', requireStaff, requirePermission('orders:manage'), async (_req, res) => {
+  const { rows: orders } = await pool.query(
+    `SELECT id, amount_paise, subtotal_paise, shipping_paise, discount_paise,
+            payment_method, status, fulfillment_status, customer, items, created_at
+       FROM orders
+      ORDER BY created_at DESC`,
+  )
+  const revenueStatuses = new Set(['paid', 'cod_confirmed'])
+  const byStatus = {}
+  const byPayment = {}
+  const byDay = new Map()
+  const products = new Map()
+  let revenuePaise = 0
+  let discountsPaise = 0
+  let shippingPaise = 0
+  let refundedPaise = 0
+
+  for (const order of orders) {
+    byStatus[order.status] = (byStatus[order.status] || 0) + 1
+    const method = order.payment_method
+    if (!byPayment[method]) byPayment[method] = { orders: 0, revenuePaise: 0 }
+    byPayment[method].orders += 1
+    if (order.status === 'refunded') refundedPaise += order.amount_paise
+    if (!revenueStatuses.has(order.status)) continue
+    revenuePaise += order.amount_paise
+    discountsPaise += order.discount_paise || 0
+    shippingPaise += order.shipping_paise || 0
+    byPayment[method].revenuePaise += order.amount_paise
+    const day = new Date(order.created_at).toISOString().slice(0, 10)
+    const entry = byDay.get(day) || { date: day, orders: 0, revenuePaise: 0 }
+    entry.orders += 1
+    entry.revenuePaise += order.amount_paise
+    byDay.set(day, entry)
+    for (const item of Array.isArray(order.items) ? order.items : []) {
+      const name = item.name || item.slug || 'Product'
+      const current = products.get(name) || { name, quantity: 0, revenuePaise: 0 }
+      current.quantity += Number(item.quantity) || 0
+      current.revenuePaise += (Number(item.pricePaise) || 0) * (Number(item.quantity) || 0)
+      products.set(name, current)
+    }
+  }
+
+  const paidOrders = orders.filter((order) => revenueStatuses.has(order.status)).length
+  res.json({
+    totalOrders: orders.length,
+    paidOrders,
+    revenuePaise,
+    averageOrderPaise: paidOrders ? Math.round(revenuePaise / paidOrders) : 0,
+    discountsPaise,
+    shippingPaise,
+    refundedPaise,
+    byStatus,
+    byPayment,
+    byDay: [...byDay.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30),
+    topProducts: [...products.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 10),
+  })
 })
 
 app.patch(
@@ -1751,7 +2207,7 @@ app.get(
 )
 
 app.patch('/api/admin/orders/:id/status', requireStaff, requirePermission('orders:manage'), async (req, res) => {
-  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'failed', 'cancelled']
+  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'failed', 'cancelled', 'refunded']
   if (!allowedStatuses.includes(req.body?.status)) {
     return res.status(400).json({ error: 'Order status is invalid.' })
   }

@@ -68,6 +68,21 @@ function defaultSiteSettings() {
     showContactInFooter: true,
     showSocialInHeader: false,
     showSocialInFooter: true,
+    checkout: {
+      allowGuestCheckout: true,
+      guestLoginText: 'Returning customer?',
+      loginLinkText: 'Log in',
+      loggedInText: 'You are signed in. Your saved details are filled in below.',
+      contactTitle: 'Contact',
+      shippingAddressTitle: 'Shipping address',
+    },
+    shopFilters: {
+      categories: true,
+      collections: true,
+      price: true,
+      attributes: true,
+      sale: true,
+    },
     social: {
       instagram: 'https://instagram.com',
       facebook: 'https://facebook.com',
@@ -123,6 +138,32 @@ function normalizeFooterColumns(columns) {
     next.push({ title, links })
   }
   return next
+}
+
+function normalizeShopFilters(filters) {
+  const source = filters && typeof filters === 'object' && !Array.isArray(filters) ? filters : {}
+  return {
+    categories: source.categories !== false,
+    collections: source.collections !== false,
+    price: source.price !== false,
+    attributes: source.attributes !== false,
+    sale: source.sale !== false,
+  }
+}
+
+function normalizeCheckout(checkout) {
+  const defaults = defaultSiteSettings().checkout
+  const source = checkout && typeof checkout === 'object' && !Array.isArray(checkout) ? checkout : {}
+  return {
+    allowGuestCheckout: source.allowGuestCheckout !== false,
+    guestLoginText: asString(source.guestLoginText, 200, defaults.guestLoginText),
+    loginLinkText: asString(source.loginLinkText, 60, defaults.loginLinkText).trim() || defaults.loginLinkText,
+    loggedInText: asString(source.loggedInText, 240, defaults.loggedInText),
+    contactTitle: asString(source.contactTitle, 80, defaults.contactTitle).trim() || defaults.contactTitle,
+    shippingAddressTitle:
+      asString(source.shippingAddressTitle, 80, defaults.shippingAddressTitle).trim() ||
+      defaults.shippingAddressTitle,
+  }
 }
 
 function normalizeSocial(social) {
@@ -197,6 +238,18 @@ function validateSiteSettings(body) {
     if (typeof body[key] !== 'boolean') return `${key} must be a boolean.`
   }
   if (!normalizeSocial(body.social)) return 'Social links are invalid.'
+  if (
+    body.checkout !== undefined &&
+    (!body.checkout || typeof body.checkout !== 'object' || Array.isArray(body.checkout))
+  ) {
+    return 'Checkout settings are invalid.'
+  }
+  if (
+    body.shopFilters !== undefined &&
+    (!body.shopFilters || typeof body.shopFilters !== 'object' || Array.isArray(body.shopFilters))
+  ) {
+    return 'Shop filter settings are invalid.'
+  }
 
   return null
 }
@@ -227,6 +280,8 @@ function sanitizeSiteSettings(body) {
     showContactInFooter: asBoolean(body.showContactInFooter, defaults.showContactInFooter),
     showSocialInHeader: asBoolean(body.showSocialInHeader, defaults.showSocialInHeader),
     showSocialInFooter: asBoolean(body.showSocialInFooter, defaults.showSocialInFooter),
+    checkout: normalizeCheckout(body.checkout),
+    shopFilters: normalizeShopFilters(body.shopFilters),
     social: normalizeSocial(body.social) || defaults.social,
   }
 }

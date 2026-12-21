@@ -35,7 +35,6 @@ export default function ProductPage() {
   const { isWishlisted, toggleWishlist } = useWishlist()
 
   const [qty, setQty] = useState(1)
-  const [color, setColor] = useState(0)
   const [variantIndex, setVariantIndex] = useState(0)
   const [selectedAttrs, setSelectedAttrs] = useState<Record<string, string>>({})
   const [galleryIndex, setGalleryIndex] = useState(0)
@@ -45,18 +44,24 @@ export default function ProductPage() {
   const varAttrs = variationAttributes(product?.attributes ?? [])
   const useAttributePicker =
     varAttrs.length > 0 && variants.some((variant) => variant.attributes && Object.keys(variant.attributes).length > 0)
-  const selectedVariant = variants[variantIndex]
-  const maxQty = getMaxPurchaseQty(product, selectedVariant?.id)
+  const missingAttributes = useAttributePicker
+    ? varAttrs.filter((attribute) => !selectedAttrs[attribute.name]).map((attribute) => attribute.name)
+    : []
+  const matchedVariantIndex = useAttributePicker
+    ? missingAttributes.length === 0
+      ? findVariantIndex(variants, selectedAttrs)
+      : -1
+    : variantIndex
+  const selectedVariant = matchedVariantIndex >= 0 ? variants[matchedVariantIndex] : undefined
+  const selectionComplete =
+    !useAttributePicker || (missingAttributes.length === 0 && matchedVariantIndex >= 0)
+  const maxQty = selectionComplete ? getMaxPurchaseQty(product, selectedVariant?.id) : null
 
   useEffect(() => {
     setQty(1)
     setVariantIndex(0)
     setGalleryIndex(0)
-    if (product?.variants?.[0]?.attributes) {
-      setSelectedAttrs({ ...product.variants[0].attributes })
-    } else {
-      setSelectedAttrs({})
-    }
+    setSelectedAttrs({})
   }, [product?.slug])
 
   useEffect(() => {
@@ -65,7 +70,7 @@ export default function ProductPage() {
 
   useEffect(() => {
     if (!useAttributePicker) return
-    const index = findVariantIndex(variants, selectedAttrs)
+    const index = matchedVariantIndex
     if (index >= 0 && index !== variantIndex) {
       setVariantIndex(index)
       const matched = variants[index]
@@ -80,7 +85,7 @@ export default function ProductPage() {
         if (imgIndex >= 0) setGalleryIndex(imgIndex)
       }
     }
-  }, [selectedAttrs, useAttributePicker, variants, variantIndex, product?.image, product?.gallery])
+  }, [matchedVariantIndex, useAttributePicker, variants, variantIndex, product?.image, product?.gallery])
 
   useEffect(() => {
     if (maxQty !== null && qty > maxQty) setQty(Math.max(1, maxQty))
@@ -204,9 +209,15 @@ export default function ProductPage() {
                     {attribute.terms.map((term) => {
                       const active = selectedAttrs[attribute.name] === term.name
                       const probe = { ...selectedAttrs, [attribute.name]: term.name }
-                      const matchIndex = findVariantIndex(variants, probe)
-                      const match = matchIndex >= 0 ? variants[matchIndex] : undefined
-                      const optionInStock = match ? isInStock(product, match.id) : false
+                      const candidates = variants.filter((variant) =>
+                        Object.entries(probe).every(
+                          ([name, value]) => variant.attributes?.[name] === value,
+                        ),
+                      )
+                      const match = candidates[0]
+                      const optionInStock = candidates.some((variant) =>
+                        isInStock(product, variant.id),
+                      )
                       const swatch =
                         term.colorHex ||
                         (isColorAttribute(attribute.name) ? match?.colorHex : undefined)
@@ -228,7 +239,6 @@ export default function ProductPage() {
                             <i style={{ background: swatch }} aria-hidden="true" />
                           ) : null}
                           <span>{term.name}</span>
-                          {match ? <small>{formatInr(match.price)}</small> : null}
                         </button>
                       )
                     })}
@@ -261,32 +271,12 @@ export default function ProductPage() {
                           <i style={{ background: variant.colorHex }} aria-hidden="true" />
                         ) : null}
                         <span>{label}</span>
-                        <small>{formatInr(variant.price)}</small>
                       </button>
                     )
                   })}
                 </div>
               </div>
-            ) : (
-              product.colors.length > 0 && (
-                <div className="pdp-field">
-                  <span className="pdp-label">Color Inspiration</span>
-                  <div className="swatches">
-                    {product.colors.map((swatch, index) => (
-                      <button
-                        key={swatch.name}
-                        type="button"
-                        className={`swatch${color === index ? ' on' : ''}`}
-                        style={{ background: swatch.hex }}
-                        aria-label={swatch.name}
-                        title={swatch.name}
-                        onClick={() => setColor(index)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )
-            )}
+            ) : null}
 
             {product.attributes
               ?.filter((attribute) => attribute.visible !== false && !attribute.variation)
@@ -329,14 +319,23 @@ export default function ProductPage() {
               </div>
             </div>
 
+            {!selectionComplete ? (
+              <p className="pdp-stock out" role="status">
+                {missingAttributes.length > 0
+                  ? `Please select ${missingAttributes.join(' and ')}.`
+                  : 'This combination is unavailable. Please choose another option.'}
+              </p>
+            ) : null}
+
             <div className="pdp-actions">
               <button
                 type="button"
                 className="btn-cart"
-                disabled={!available || (maxQty !== null && maxQty < 1)}
-                onClick={() =>
-                  addToCart(product.name, qty, product.slug, selectedVariant?.id)
-                }
+                disabled={!selectionComplete || !available || (maxQty !== null && maxQty < 1)}
+                onClick={() => {
+                  if (!selectionComplete || !selectedVariant) return
+                  addToCart(product.name, qty, product.slug, selectedVariant.id)
+                }}
               >
                 <CartIcon />{' '}
                 {available

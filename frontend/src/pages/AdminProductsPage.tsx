@@ -186,6 +186,8 @@ export default function AdminProductsPage({
   const [draft, setDraft] = useState<Product>(EMPTY_PRODUCT)
   const [activeSlug, setActiveSlug] = useState<string | null>(null)
   const [expandedVariantId, setExpandedVariantId] = useState<string | null>(null)
+  const [termDrafts, setTermDrafts] = useState<Record<string, string>>({})
+  const [collapsedAttributes, setCollapsedAttributes] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -653,12 +655,35 @@ export default function AdminProductsPage({
                 <div className="attribute-editor-list">
                   {(draft.attributes ?? []).map((attribute, index) => {
                     const asColor = isColorAttribute(attribute.name)
+                    const collapsed = Boolean(collapsedAttributes[attribute.id])
+                    const termCount = attribute.terms.filter((term) => term.name.trim()).length
                     return (
-                      <div key={attribute.id} className="attribute-editor-card">
+                      <div
+                        key={attribute.id}
+                        className={`attribute-editor-card${collapsed ? ' is-collapsed' : ''}`}
+                      >
                         <div className="attribute-editor-toolbar">
-                          <strong>
-                            {attribute.name.trim() || `Attribute ${index + 1}`}
-                          </strong>
+                          <button
+                            type="button"
+                            className="attribute-editor-toggle"
+                            aria-expanded={!collapsed}
+                            onClick={() =>
+                              setCollapsedAttributes((current) => ({
+                                ...current,
+                                [attribute.id]: !current[attribute.id],
+                              }))
+                            }
+                          >
+                            <span className="attribute-editor-chevron" aria-hidden="true">
+                              {collapsed ? '▸' : '▾'}
+                            </span>
+                            <strong>
+                              {attribute.name.trim() || `Attribute ${index + 1}`}
+                            </strong>
+                            <small>
+                              {termCount} {termCount === 1 ? 'term' : 'terms'}
+                            </small>
+                          </button>
                           <button
                             type="button"
                             className="admin-delete-button"
@@ -667,6 +692,7 @@ export default function AdminProductsPage({
                             Remove
                           </button>
                         </div>
+                        {collapsed ? null : (
                         <div className="attribute-editor-body">
                           <label className="attribute-field">
                             <span className="attribute-field-label">Name</span>
@@ -708,16 +734,25 @@ export default function AdminProductsPage({
                             </span>
                             <textarea
                               rows={asColor ? 4 : 3}
-                              value={termsToLines(attribute.terms, asColor)}
-                              placeholder={asColor ? 'Red|#FF0000\nBlue|#0000FF' : 'S\nM\nL'}
-                              onChange={(event) =>
-                                updateAttribute(index, {
-                                  terms: parseTermsLines(event.target.value, asColor),
-                                })
+                              value={
+                                termDrafts[attribute.id] ??
+                                termsToLines(attribute.terms, asColor)
                               }
+                              placeholder={asColor ? 'Red|#FF0000\nBlue|#0000FF' : 'S\nM\nL'}
+                              onChange={(event) => {
+                                const value = event.target.value
+                                setTermDrafts((current) => ({
+                                  ...current,
+                                  [attribute.id]: value,
+                                }))
+                                updateAttribute(index, {
+                                  terms: parseTermsLines(value, asColor, attribute.terms),
+                                })
+                              }}
                             />
                           </label>
                         </div>
+                        )}
                       </div>
                     )
                   })}
@@ -1067,7 +1102,7 @@ export default function AdminProductsPage({
                   />
                 </label>
                 <label className="full-span">
-                  Color inspiration <span>Name|#hex</span>
+                  Color inspiration <span>Name|#hex. Saved for reference; product page colours come from variations.</span>
                   <textarea
                     rows={4}
                     value={colorsToLines(draft.colors)}

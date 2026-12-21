@@ -22,7 +22,12 @@ async function initializeDatabase() {
     ALTER TABLE users
       ADD COLUMN IF NOT EXISTS first_name TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS last_name TEXT NOT NULL DEFAULT '',
-      ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT ''
+      ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS city TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS state TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS pin TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT 'India'
   `)
 
   await pool.query(`
@@ -154,7 +159,31 @@ async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS shipping_provider_order_id TEXT,
       ADD COLUMN IF NOT EXISTS tracking_number TEXT,
       ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ
+      ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS customer_ip TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS trashed BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS billing JSONB,
+      ADD COLUMN IF NOT EXISTS custom_fields JSONB NOT NULL DEFAULT '[]'
+  `)
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS order_notes (
+      id BIGSERIAL PRIMARY KEY,
+      order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      content TEXT NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'customer')),
+      author TEXT NOT NULL DEFAULT 'System',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `)
+
+  await pool.query(`
+    ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check
+  `)
+  await pool.query(`
+    ALTER TABLE orders
+      ADD CONSTRAINT orders_status_check
+      CHECK (status IN ('pending', 'paid', 'cod_confirmed', 'failed', 'cancelled', 'refunded'))
   `)
 
   await pool.query(`

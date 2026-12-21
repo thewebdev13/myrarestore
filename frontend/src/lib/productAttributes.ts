@@ -198,17 +198,31 @@ export function inferAttributesFromVariants(
   return inferred
 }
 
-export function parseTermsLines(value: string, asColor = false): ProductAttributeTerm[] {
+export function parseTermsLines(
+  value: string,
+  asColor = false,
+  previous: ProductAttributeTerm[] = [],
+): ProductAttributeTerm[] {
   return value
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((line) => {
+    .map((line, index) => {
+      const previousTerm = previous[index]
       if (asColor && line.includes('|')) {
         const [name = '', hex = ''] = line.split('|')
-        return emptyTerm(name.trim(), hex.trim())
+        return {
+          ...emptyTerm(name.trim(), hex.trim()),
+          id: previousTerm?.id ?? newTermId(),
+        }
       }
-      return emptyTerm(line)
+      return {
+        ...emptyTerm(line),
+        id: previousTerm?.id ?? newTermId(),
+        ...(previousTerm?.colorHex && previousTerm.name === line
+          ? { colorHex: previousTerm.colorHex }
+          : {}),
+      }
     })
 }
 

@@ -5,6 +5,7 @@ import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
 import { useAccount } from '../context/AccountContext'
+import { useSiteSettings } from '../context/SiteSettingsContext'
 import { formatInr } from '../data/home'
 import '../styles/mockup.css'
 import '../styles/checkout.css'
@@ -77,7 +78,42 @@ async function readError(response: Response) {
 
 export default function CheckoutPage() {
   const { cartItems, cartCount, cartTotal, toast, clearCart, showToast } = useCart()
-  const { customer } = useAccount()
+  const { customer, loading: accountLoading } = useAccount()
+  const { settings: siteSettings } = useSiteSettings()
+  const checkoutSettings = siteSettings.checkout
+  const [details, setDetails] = useState({
+    email: '',
+    phone: '',
+    firstName: '',
+    lastName: '',
+    address: '',
+    city: '',
+    state: '',
+    pin: '',
+    country: 'India',
+  })
+  const [prefilledFor, setPrefilledFor] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!customer || prefilledFor === String(customer.id)) return
+    setDetails({
+      email: customer.email || '',
+      phone: customer.phone || '',
+      firstName: customer.firstName || '',
+      lastName: customer.lastName || '',
+      address: customer.address || '',
+      city: customer.city || '',
+      state: customer.state || '',
+      pin: customer.pin || '',
+      country: customer.country || 'India',
+    })
+    setPrefilledFor(String(customer.id))
+    if (/^[0-9]{6}$/.test(customer.pin || '')) void quoteShipping(customer.pin || '')
+  }, [customer, prefilledFor])
+
+  const updateDetail = (field: keyof typeof details, value: string) => {
+    setDetails((current) => ({ ...current, [field]: value }))
+  }
   const [payment, setPayment] = useState<Payment>('razorpay')
   const [paymentConfig, setPaymentConfig] = useState({
     razorpayEnabled: false,
@@ -102,7 +138,7 @@ export default function CheckoutPage() {
   )
 
   const shipping =
-    shippingQuote?.feePaise ??
+    (shippingQuote ? shippingQuote.feePaise / 100 : undefined) ??
     (cartTotal >= shippingConfig.freeThresholdPaise / 100 || cartTotal === 0
       ? 0
       : shippingConfig.flatFeePaise / 100)
@@ -184,17 +220,21 @@ export default function CheckoutPage() {
     setBusy(true)
     setError(null)
 
-    const formData = new FormData(form)
+    if (!customer && !checkoutSettings.allowGuestCheckout) {
+      setError('Please log in to place your order.')
+      setBusy(false)
+      return
+    }
     const customer = {
-      email: String(formData.get('email') ?? '').trim(),
-      phone: String(formData.get('phone') ?? '').trim(),
-      firstName: String(formData.get('firstName') ?? '').trim(),
-      lastName: String(formData.get('lastName') ?? '').trim(),
-      address: String(formData.get('address') ?? '').trim(),
-      city: String(formData.get('city') ?? '').trim(),
-      state: String(formData.get('state') ?? '').trim(),
-      pin: String(formData.get('pin') ?? '').trim(),
-      country: String(formData.get('country') ?? '').trim(),
+      email: details.email.trim(),
+      phone: details.phone.trim(),
+      firstName: details.firstName.trim(),
+      lastName: details.lastName.trim(),
+      address: details.address.trim(),
+      city: details.city.trim(),
+      state: details.state.trim(),
+      pin: details.pin.trim(),
+      country: details.country.trim(),
     }
     const items = cartItems.map((item) => ({
       slug: item.slug,
@@ -340,8 +380,32 @@ export default function CheckoutPage() {
 
             <div className="checkout-layout">
               <form className="checkout-form" onSubmit={onSubmit} noValidate>
+                {!accountLoading && customer ? (
+                  <div className="checkout-account-note" role="status">
+                    <span>
+                      {checkoutSettings.loggedInText}{' '}
+                      <b>{customer.email}</b>
+                    </span>
+                    <Link to="/account">My account</Link>
+                  </div>
+                ) : null}
+                {!accountLoading && !customer ? (
+                  <div className="checkout-account-note">
+                    <span>
+                      {checkoutSettings.guestLoginText}{' '}
+                      {!checkoutSettings.allowGuestCheckout
+                        ? 'Please log in to continue checkout.'
+                        : null}
+                    </span>
+                    <Link to="/login?next=/checkout">{checkoutSettings.loginLinkText}</Link>
+                    {checkoutSettings.allowGuestCheckout ? (
+                      <Link to="/register?next=/checkout">Create an account</Link>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 <section className="checkout-block">
-                  <h2>Contact</h2>
+                  <h2>{checkoutSettings.contactTitle}</h2>
                   <div className="field-grid">
                     <label className="field full">
                       <span>Email</span>
@@ -350,7 +414,9 @@ export default function CheckoutPage() {
                         name="email"
                         required
                         placeholder="you@email.com"
-                        defaultValue={customer?.email ?? ''}
+                        autoComplete="email"
+                        value={details.email}
+                        onChange={(event) => updateDetail('email', event.target.value)}
                       />
                     </label>
                     <label className="field full">
@@ -360,14 +426,16 @@ export default function CheckoutPage() {
                         name="phone"
                         required
                         placeholder="+91 98765 43210"
-                        defaultValue={customer?.phone ?? ''}
+                        autoComplete="tel"
+                        value={details.phone}
+                        onChange={(event) => updateDetail('phone', event.target.value)}
                       />
                     </label>
                   </div>
                 </section>
 
                 <section className="checkout-block">
-                  <h2>Shipping address</h2>
+                  <h2>{checkoutSettings.shippingAddressTitle}</h2>
                   <div className="field-grid">
                     <label className="field">
                       <span>First name</span>
@@ -376,7 +444,8 @@ export default function CheckoutPage() {
                         name="firstName"
                         required
                         autoComplete="given-name"
-                        defaultValue={customer?.firstName ?? ''}
+                        value={details.firstName}
+                        onChange={(event) => updateDetail('firstName', event.target.value)}
                       />
                     </label>
                     <label className="field">
@@ -386,20 +455,42 @@ export default function CheckoutPage() {
                         name="lastName"
                         required
                         autoComplete="family-name"
-                        defaultValue={customer?.lastName ?? ''}
+                        value={details.lastName}
+                        onChange={(event) => updateDetail('lastName', event.target.value)}
                       />
                     </label>
                     <label className="field full">
                       <span>Address</span>
-                      <input type="text" name="address" required autoComplete="street-address" />
+                      <input
+                        type="text"
+                        name="address"
+                        required
+                        autoComplete="street-address"
+                        value={details.address}
+                        onChange={(event) => updateDetail('address', event.target.value)}
+                      />
                     </label>
                     <label className="field">
                       <span>City</span>
-                      <input type="text" name="city" required autoComplete="address-level2" />
+                      <input
+                        type="text"
+                        name="city"
+                        required
+                        autoComplete="address-level2"
+                        value={details.city}
+                        onChange={(event) => updateDetail('city', event.target.value)}
+                      />
                     </label>
                     <label className="field">
                       <span>State</span>
-                      <input type="text" name="state" required autoComplete="address-level1" />
+                      <input
+                        type="text"
+                        name="state"
+                        required
+                        autoComplete="address-level1"
+                        value={details.state}
+                        onChange={(event) => updateDetail('state', event.target.value)}
+                      />
                     </label>
                     <label className="field">
                       <span>PIN code</span>
@@ -411,8 +502,10 @@ export default function CheckoutPage() {
                         pattern="[0-9]{6}"
                         placeholder="560001"
                         autoComplete="postal-code"
+                        value={details.pin}
                         onChange={(event) => {
                           const pin = event.target.value
+                          updateDetail('pin', pin)
                           if (/^[0-9]{6}$/.test(pin)) void quoteShipping(pin)
                           else setShippingQuote(null)
                         }}
@@ -420,7 +513,13 @@ export default function CheckoutPage() {
                     </label>
                     <label className="field">
                       <span>Country</span>
-                      <input type="text" name="country" defaultValue="India" required />
+                      <input
+                        type="text"
+                        name="country"
+                        required
+                        value={details.country}
+                        onChange={(event) => updateDetail('country', event.target.value)}
+                      />
                     </label>
                   </div>
                 </section>
@@ -481,7 +580,11 @@ export default function CheckoutPage() {
 
                 {error && <div className="checkout-error" role="alert">{error}</div>}
 
-                <button type="submit" className="btn-red order-cta" disabled={busy}>
+                <button
+                  type="submit"
+                  className="btn-red order-cta"
+                  disabled={busy || (!customer && !checkoutSettings.allowGuestCheckout)}
+                >
                   {busy
                     ? 'Processing…'
                     : payment === 'razorpay'

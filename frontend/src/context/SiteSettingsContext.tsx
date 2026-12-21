@@ -21,6 +21,23 @@ export type SiteSocialLinks = {
   linkedin: string
 }
 
+export type CheckoutSettings = {
+  allowGuestCheckout: boolean
+  guestLoginText: string
+  loginLinkText: string
+  loggedInText: string
+  contactTitle: string
+  shippingAddressTitle: string
+}
+
+export type ShopFilterSettings = {
+  categories: boolean
+  collections: boolean
+  price: boolean
+  attributes: boolean
+  sale: boolean
+}
+
 export type SiteSettings = {
   siteName: string
   tagline: string
@@ -42,6 +59,8 @@ export type SiteSettings = {
   showContactInFooter: boolean
   showSocialInHeader: boolean
   showSocialInFooter: boolean
+  checkout: CheckoutSettings
+  shopFilters: ShopFilterSettings
   social: SiteSocialLinks
 }
 
@@ -98,6 +117,21 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   showContactInFooter: true,
   showSocialInHeader: false,
   showSocialInFooter: true,
+  checkout: {
+    allowGuestCheckout: true,
+    guestLoginText: 'Returning customer?',
+    loginLinkText: 'Log in',
+    loggedInText: 'You are signed in. Your saved details are filled in below.',
+    contactTitle: 'Contact',
+    shippingAddressTitle: 'Shipping address',
+  },
+  shopFilters: {
+    categories: true,
+    collections: true,
+    price: true,
+    attributes: true,
+    sale: true,
+  },
   social: {
     instagram: 'https://instagram.com',
     facebook: 'https://facebook.com',
@@ -141,7 +175,13 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
       const response = await apiFetch('/site-settings')
       if (!response.ok) throw new Error(`Site settings request failed (${response.status}).`)
       const next = (await response.json()) as SiteSettings
-      setSettings({ ...DEFAULT_SITE_SETTINGS, ...next, social: { ...DEFAULT_SITE_SETTINGS.social, ...next.social } })
+      setSettings({
+        ...DEFAULT_SITE_SETTINGS,
+        ...next,
+        checkout: { ...DEFAULT_SITE_SETTINGS.checkout, ...next.checkout },
+        shopFilters: { ...DEFAULT_SITE_SETTINGS.shopFilters, ...next.shopFilters },
+        social: { ...DEFAULT_SITE_SETTINGS.social, ...next.social },
+      })
       setError(null)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load site settings.')

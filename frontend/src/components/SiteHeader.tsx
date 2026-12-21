@@ -286,7 +286,7 @@ export default function SiteHeader() {
             {!loading &&
               (customer ? (
                 <Link to="/account" className="icon-btn account-icon-btn" aria-label="My Account">
-                  <span className="account-avatar">{customer.firstName.slice(0, 1).toUpperCase()}</span>
+                  <span className="account-avatar">{(customer.firstName || customer.email).slice(0, 1).toUpperCase()}</span>
                 </Link>
               ) : (
                 <Link to="/login" className="icon-btn" aria-label="Account">

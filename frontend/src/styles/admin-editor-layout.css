@@ -169,6 +169,36 @@
   white-space: nowrap;
 }
 
+.attribute-editor-card.is-collapsed .attribute-editor-toolbar {
+  border-bottom: 0;
+}
+
+.attribute-editor-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.attribute-editor-chevron {
+  width: 14px;
+  color: #6b6b74;
+  font-size: 14px;
+}
+
+.attribute-editor-toggle small {
+  color: #777780;
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .attribute-editor-toolbar .admin-delete-button {
   flex-shrink: 0;
   padding: 0;

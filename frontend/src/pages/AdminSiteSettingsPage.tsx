@@ -16,7 +16,13 @@ import {
   tagShopHref,
 } from '../lib/shopPaths'
 
-export type SiteSettingsSection = 'branding' | 'header' | 'footer' | 'social'
+export type SiteSettingsSection =
+  | 'branding'
+  | 'header'
+  | 'footer'
+  | 'social'
+  | 'shop-filters'
+  | 'checkout'
 
 type TaxonomyCategory = {
   slug: string
@@ -232,6 +238,8 @@ function useSiteSettingsForm() {
           setData({
             ...DEFAULT_SITE_SETTINGS,
             ...result,
+            checkout: { ...DEFAULT_SITE_SETTINGS.checkout, ...result.checkout },
+            shopFilters: { ...DEFAULT_SITE_SETTINGS.shopFilters, ...result.shopFilters },
             social: { ...DEFAULT_SITE_SETTINGS.social, ...result.social },
           })
         }
@@ -263,6 +271,8 @@ function useSiteSettingsForm() {
       setData({
         ...DEFAULT_SITE_SETTINGS,
         ...saved,
+        checkout: { ...DEFAULT_SITE_SETTINGS.checkout, ...saved.checkout },
+        shopFilters: { ...DEFAULT_SITE_SETTINGS.shopFilters, ...saved.shopFilters },
         social: { ...DEFAULT_SITE_SETTINGS.social, ...saved.social },
       })
       setNotice('Website settings saved. Open the storefront to preview.')
@@ -946,6 +956,173 @@ function SocialSection() {
   )
 }
 
+function ShopFiltersSection() {
+  const { data, update, loading, saving, error, notice, save } = useSiteSettingsForm()
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    await save()
+  }
+
+  const filters = data?.shopFilters ?? DEFAULT_SITE_SETTINGS.shopFilters
+
+  const setFilter = (key: keyof typeof filters, enabled: boolean) => {
+    update('shopFilters', { ...filters, [key]: enabled })
+  }
+
+  return (
+    <section className="settings-page">
+      <div className="dashboard-section-heading">
+        <div>
+          <span className="dashboard-eyebrow">Shop</span>
+          <h2>Shop filter settings</h2>
+          <p>Choose which filters customers can use on the shop and category pages.</p>
+        </div>
+        <div className="admin-panel-actions">
+          <PreviewLink />
+        </div>
+      </div>
+      <Feedback error={error} notice={notice} />
+      {loading && <p className="admin-empty">Loading settings…</p>}
+
+      {data && (
+        <form className="dashboard-card settings-card settings-page-card" onSubmit={onSubmit}>
+          <div className="settings-credentials shipping-fields">
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={filters.categories}
+                onChange={(event) => setFilter('categories', event.target.checked)}
+              />
+              Enable category filter
+            </label>
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={filters.collections}
+                onChange={(event) => setFilter('collections', event.target.checked)}
+              />
+              Enable collections / tag filter
+            </label>
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={filters.price}
+                onChange={(event) => setFilter('price', event.target.checked)}
+              />
+              Enable price range filter
+            </label>
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={filters.attributes}
+                onChange={(event) => setFilter('attributes', event.target.checked)}
+              />
+              Enable attribute filters (size, color, and other product attributes)
+            </label>
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={filters.sale}
+                onChange={(event) => setFilter('sale', event.target.checked)}
+              />
+              Enable sale filter
+            </label>
+          </div>
+          <button type="submit" className="admin-primary-button" disabled={saving}>
+            {saving ? 'Saving…' : 'Save filter settings'}
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}
+
+function CheckoutSettingsSection() {
+  const { data, update, loading, saving, error, notice, save } = useSiteSettingsForm()
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    await save()
+  }
+
+  const checkout = { ...DEFAULT_SITE_SETTINGS.checkout, ...data?.checkout }
+  const setCheckout = <K extends keyof typeof checkout>(key: K, value: (typeof checkout)[K]) => {
+    update('checkout', { ...checkout, [key]: value })
+  }
+
+  return (
+    <section className="settings-page">
+      <div className="dashboard-section-heading">
+        <div>
+          <span className="dashboard-eyebrow">Shop</span>
+          <h2>Checkout settings</h2>
+          <p>Control guest checkout, the login message, and the shipping address headings.</p>
+        </div>
+      </div>
+      <Feedback error={error} notice={notice} />
+      {loading && <p className="admin-empty">Loading settings…</p>}
+      {data && (
+        <form className="dashboard-card settings-card settings-page-card" onSubmit={onSubmit}>
+          <div className="settings-credentials shipping-fields">
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={checkout.allowGuestCheckout}
+                onChange={(event) => setCheckout('allowGuestCheckout', event.target.checked)}
+              />
+              Allow customers to check out without logging in
+            </label>
+            <label>
+              Guest login text
+              <input
+                value={checkout.guestLoginText}
+                maxLength={200}
+                onChange={(event) => setCheckout('guestLoginText', event.target.value)}
+              />
+            </label>
+            <label>
+              Login link text
+              <input
+                value={checkout.loginLinkText}
+                maxLength={60}
+                onChange={(event) => setCheckout('loginLinkText', event.target.value)}
+              />
+            </label>
+            <label>
+              Signed-in customer text
+              <input
+                value={checkout.loggedInText}
+                maxLength={240}
+                onChange={(event) => setCheckout('loggedInText', event.target.value)}
+              />
+            </label>
+            <label>
+              Contact section title
+              <input
+                value={checkout.contactTitle}
+                maxLength={80}
+                onChange={(event) => setCheckout('contactTitle', event.target.value)}
+              />
+            </label>
+            <label>
+              Shipping address title
+              <input
+                value={checkout.shippingAddressTitle}
+                maxLength={80}
+                onChange={(event) => setCheckout('shippingAddressTitle', event.target.value)}
+              />
+            </label>
+          </div>
+          <button type="submit" className="admin-primary-button" disabled={saving}>
+            {saving ? 'Saving…' : 'Save checkout settings'}
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}
+
 export default function AdminSiteSettingsPage({
   section = 'branding',
 }: {
@@ -958,6 +1135,10 @@ export default function AdminSiteSettingsPage({
       return <FooterSection />
     case 'social':
       return <SocialSection />
+    case 'shop-filters':
+      return <ShopFiltersSection />
+    case 'checkout':
+      return <CheckoutSettingsSection />
     case 'branding':
     default:
       return <BrandingSection />

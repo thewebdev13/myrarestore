@@ -12,10 +12,15 @@ import { apiFetch } from '../api'
 export type Customer = {
   id: string
   email: string
-  role: 'customer'
+  role: 'customer' | 'admin' | 'manager'
   firstName: string
   lastName: string
   phone: string
+  address?: string
+  city?: string
+  state?: string
+  pin?: string
+  country?: string
 }
 
 type AccountContextValue = {

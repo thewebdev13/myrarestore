@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { apiFetch } from '../api'
+import { statusLabel } from './AdminCommercePage'
+import AdminOrderEditPage, { type EditableOrder } from './AdminOrderEditPage'
 
 type Coupon = {
   id: number
@@ -27,9 +29,26 @@ type Order = {
   fulfillment_status: string
   shipping_provider: string
   tracking_number: string | null
-  customer: { firstName: string; lastName: string; email: string; phone: string }
-  items: { name: string; quantity: number }[]
+  customer: {
+    firstName: string
+    lastName: string
+    email: string
+    phone: string
+    address?: string
+    city?: string
+    state?: string
+    pin?: string
+    country?: string
+  }
+  items: { name: string; quantity: number; pricePaise?: number; variantLabel?: string }[]
   created_at: string
+  customer_id?: string | null
+  razorpay_order_id?: string | null
+  razorpay_payment_id?: string | null
+  customer_ip?: string
+  trashed?: boolean
+  billing?: Order['customer'] | null
+  custom_fields?: { name: string; value: string }[]
 }
 
 type CouponDraft = {
@@ -81,6 +100,120 @@ export default function AdminOrdersPage({
     Record<string, { status: string; trackingNumber: string }>
   >({})
   const [trackingResults, setTrackingResults] = useState<Record<string, string>>({})
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [orderSearch, setOrderSearch] = useState('')
+  const [appliedSearch, setAppliedSearch] = useState('')
+  const [dateFilter, setDateFilter] = useState('')
+  const [customerFilter, setCustomerFilter] = useState('')
+  const [bulkAction, setBulkAction] = useState('')
+  const [selectedOrders, setSelectedOrders] = useState<string[]>([])
+  const [orderPage, setOrderPage] = useState(1)
+  const [openOrderId, setOpenOrderId] = useState<string | null>(null)
+  const orderPageSize = 20
+
+  const orderViews = [
+    { id: 'all', label: 'All', match: () => true },
+    {
+      id: 'processing',
+      label: 'Processing',
+      match: (order: Order) => order.status === 'paid' || order.status === 'cod_confirmed',
+    },
+    { id: 'pending', label: 'Pending payment', match: (order: Order) => order.status === 'pending' },
+    { id: 'cancelled', label: 'Cancelled', match: (order: Order) => order.status === 'cancelled' },
+    { id: 'refunded', label: 'Refunded', match: (order: Order) => order.status === 'refunded' },
+    { id: 'failed', label: 'Failed', match: (order: Order) => !order.trashed && order.status === 'failed' },
+    { id: 'bin', label: 'Bin', match: (order: Order) => Boolean(order.trashed) },
+  ].map((view) =>
+    view.id === 'bin'
+      ? view
+      : {
+          ...view,
+          match: (order: Order) => !order.trashed && view.match(order),
+        },
+  )
+
+  const customerOptions = Array.from(
+    new Map(
+      orders.map((order) => {
+        const email = (order.customer.email || '').toLowerCase()
+        const name = `${order.customer.firstName || ''} ${order.customer.lastName || ''}`.trim()
+        return [email || order.id, { email: email || order.id, label: name || email || order.id }]
+      }),
+    ).values(),
+  ).sort((a, b) => a.label.localeCompare(b.label))
+
+  const filteredOrders = orders.filter((order) => {
+    const view = orderViews.find((item) => item.id === statusFilter)
+    if (view && !view.match(order)) return false
+    if (dateFilter) {
+      const created = new Date(order.created_at)
+      const month = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, '0')}`
+      if (month !== dateFilter) return false
+    }
+    if (customerFilter && (order.customer.email || '').toLowerCase() !== customerFilter && order.id !== customerFilter) {
+      return false
+    }
+    const query = appliedSearch.trim().toLowerCase()
+    if (!query) return true
+    return [
+      order.id,
+      order.customer.firstName,
+      order.customer.lastName,
+      order.customer.email,
+      order.customer.phone,
+      order.customer.pin,
+      order.razorpay_payment_id,
+      ...order.items.map((item) => item.name),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(query)
+  })
+
+  const orderMonths = Array.from(
+    new Set(
+      orders.map((order) => {
+        const created = new Date(order.created_at)
+        return `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, '0')}`
+      }),
+    ),
+  ).sort((a, b) => b.localeCompare(a))
+
+  const orderPageCount = Math.max(1, Math.ceil(filteredOrders.length / orderPageSize))
+  const currentOrderPage = Math.min(orderPage, orderPageCount)
+  const pagedOrders = filteredOrders.slice(
+    (currentOrderPage - 1) * orderPageSize,
+    currentOrderPage * orderPageSize,
+  )
+  const openOrder = orders.find((order) => order.id === openOrderId) ?? null
+
+  const applyBulkAction = async () => {
+    if (!bulkAction) return
+    if (selectedOrders.length === 0) {
+      setError('Select at least one order.')
+      return
+    }
+    try {
+      const response = await apiFetch('/admin/orders/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedOrders, status: bulkAction }),
+      })
+      if (!response.ok) throw new Error(await readError(response))
+      setOrders((current) =>
+        current.map((order) =>
+          selectedOrders.includes(order.id) ? { ...order, status: bulkAction } : order,
+        ),
+      )
+      setNotice(`Updated ${selectedOrders.length} order${selectedOrders.length === 1 ? '' : 's'}.`)
+      setSelectedOrders([])
+      setBulkAction('')
+      setError(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not update the selected orders.')
+    }
+  }
 
   const load = async () => {
     setLoading(true)
@@ -592,134 +725,235 @@ export default function AdminOrdersPage({
             </article>
           </div>
 
-          <article className="dashboard-card orders-card">
-            <div className="dashboard-card-heading">
-              <div>
-                <span className="dashboard-eyebrow">RECENT SALES</span>
+          {openOrder ? (
+            <AdminOrderEditPage
+              order={openOrder as EditableOrder}
+              allOrders={orders as EditableOrder[]}
+              onBack={() => setOpenOrderId(null)}
+              onSaved={(saved) =>
+                setOrders((current) =>
+                  current.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)),
+                )
+              }
+              onNotice={setNotice}
+              onError={setError}
+            />
+          ) : (
+            <article className="dashboard-card orders-card wc-orders">
+              <div className="wc-orders-head">
                 <h2>Orders</h2>
+                <form
+                  className="wc-order-search"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    setAppliedSearch(orderSearch)
+                    setOrderPage(1)
+                  }}
+                >
+                  <input
+                    type="search"
+                    value={orderSearch}
+                    placeholder="Search orders"
+                    aria-label="Search orders"
+                    onChange={(event) => setOrderSearch(event.target.value)}
+                  />
+                  <button type="submit">Search orders</button>
+                </form>
               </div>
-            </div>
-            {orders.length === 0 ? (
-              <p className="admin-empty">No orders yet.</p>
-            ) : (
-              <div className="orders-table-wrap">
-                <table className="orders-table">
-                  <thead>
-                    <tr>
-                      <th>Order</th>
-                      <th>Customer</th>
-                      <th>Items</th>
-                      <th>Total</th>
-                      <th>Payment</th>
-                      <th>Status</th>
-                      <th>Fulfillment</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orders.map((order) => (
-                      <tr key={order.id}>
-                        <td>
-                          <strong>{order.id}</strong>
-                          <small>{new Date(order.created_at).toLocaleDateString('en-IN')}</small>
-                        </td>
-                        <td>
-                          <strong>
-                            {order.customer.firstName} {order.customer.lastName}
-                          </strong>
-                          <small>{order.customer.email}</small>
-                        </td>
-                        <td>
-                          {order.items
-                            .map((item) => `${item.quantity}× ${item.name}`)
-                            .join(', ')}
-                        </td>
-                        <td>
-                          <strong>{formatMoney(order.amount_paise)}</strong>
-                          {order.coupon_code && (
-                            <small>
-                              {order.coupon_code} · -{formatMoney(order.discount_paise)}
-                            </small>
-                          )}
-                        </td>
-                        <td>{order.payment_method === 'razorpay' ? 'Razorpay' : 'COD'}</td>
-                        <td>
-                          <select
-                            value={order.status}
-                            onChange={(event) => void updateOrderStatus(order, event.target.value)}
-                          >
-                            <option value="pending">Pending</option>
-                            <option value="paid">Paid</option>
-                            <option value="cod_confirmed">COD confirmed</option>
-                            <option value="failed">Failed</option>
-                            <option value="cancelled">Cancelled</option>
-                          </select>
-                        </td>
-                        <td className="fulfillment-cell">
-                          <select
-                            value={fulfillmentDrafts[order.id]?.status ?? order.fulfillment_status}
-                            onChange={(event) =>
-                              setFulfillmentDrafts((current) => ({
-                                ...current,
-                                [order.id]: {
-                                  status: event.target.value,
-                                  trackingNumber:
-                                    current[order.id]?.trackingNumber ??
-                                    order.tracking_number ??
-                                    '',
-                                },
-                              }))
-                            }
-                          >
-                            <option value="unfulfilled">Unfulfilled</option>
-                            <option value="processing">Processing</option>
-                            <option value="shipped">Shipped</option>
-                            <option value="delivered">Delivered</option>
-                            <option value="cancelled">Cancelled</option>
-                          </select>
+              <ul className="wc-status-links">
+                {orderViews.map((view, index) => (
+                  <li key={view.id}>
+                    {index > 0 ? <span aria-hidden="true">|</span> : null}
+                    <button
+                      type="button"
+                      className={statusFilter === view.id ? 'current' : undefined}
+                      onClick={() => {
+                        setStatusFilter(view.id)
+                        setOrderPage(1)
+                      }}
+                    >
+                      {view.label} <span>({orders.filter(view.match).length})</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="wc-orders-toolbar">
+                <select
+                  value={bulkAction}
+                  aria-label="Bulk actions"
+                  onChange={(event) => setBulkAction(event.target.value)}
+                >
+                  <option value="">Bulk actions</option>
+                  <option value="paid">Change status to processing (paid)</option>
+                  <option value="cod_confirmed">Change status to COD confirmed</option>
+                  <option value="pending">Change status to pending payment</option>
+                  <option value="cancelled">Change status to cancelled</option>
+                  <option value="refunded">Change status to refunded</option>
+                  <option value="failed">Change status to failed</option>
+                </select>
+                <button type="button" onClick={() => void applyBulkAction()}>Apply</button>
+                <select
+                  value={dateFilter}
+                  aria-label="Filter by date"
+                  onChange={(event) => {
+                    setDateFilter(event.target.value)
+                    setOrderPage(1)
+                  }}
+                >
+                  <option value="">All dates</option>
+                  {orderMonths.map((month) => (
+                    <option key={month} value={month}>
+                      {new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', {
+                        month: 'long',
+                        year: 'numeric',
+                      })}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={customerFilter}
+                  aria-label="Filter by registered customer"
+                  onChange={(event) => {
+                    setCustomerFilter(event.target.value)
+                    setOrderPage(1)
+                  }}
+                >
+                  <option value="">Filter by customer</option>
+                  {customerOptions.map((customer) => (
+                    <option key={customer.email} value={customer.email}>
+                      {customer.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderPage(1)
+                  }}
+                >
+                  Filter
+                </button>
+                <div className="wc-pagination">
+                  <span>{filteredOrders.length} items</span>
+                  <button
+                    type="button"
+                    disabled={currentOrderPage <= 1}
+                    onClick={() => setOrderPage(currentOrderPage - 1)}
+                    aria-label="Previous page"
+                  >
+                    ‹
+                  </button>
+                  <span>
+                    {currentOrderPage} of {orderPageCount}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentOrderPage >= orderPageCount}
+                    onClick={() => setOrderPage(currentOrderPage + 1)}
+                    aria-label="Next page"
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+              {pagedOrders.length === 0 ? (
+                <p className="admin-empty">No orders found.</p>
+              ) : (
+                <div className="orders-table-wrap">
+                  <table className="orders-table wc-table">
+                    <thead>
+                      <tr>
+                        <th>
                           <input
-                            value={
-                              fulfillmentDrafts[order.id]?.trackingNumber ??
-                              order.tracking_number ??
-                              ''
+                            type="checkbox"
+                            aria-label="Select all orders on this page"
+                            checked={
+                              pagedOrders.length > 0 &&
+                              pagedOrders.every((order) => selectedOrders.includes(order.id))
                             }
-                            placeholder="Tracking / AWB"
-                            onChange={(event) =>
-                              setFulfillmentDrafts((current) => ({
-                                ...current,
-                                [order.id]: {
-                                  status:
-                                    current[order.id]?.status ?? order.fulfillment_status,
-                                  trackingNumber: event.target.value,
-                                },
-                              }))
-                            }
+                            onChange={(event) => {
+                              const ids = pagedOrders.map((order) => order.id)
+                              setSelectedOrders((current) =>
+                                event.target.checked
+                                  ? Array.from(new Set([...current, ...ids]))
+                                  : current.filter((id) => !ids.includes(id)),
+                              )
+                            }}
                           />
-                          <div>
-                            <button type="button" onClick={() => void updateFulfillment(order)}>
-                              Save
-                            </button>
-                            {order.tracking_number && (
-                              <button type="button" onClick={() => void loadTracking(order)}>
-                                Track
-                              </button>
-                            )}
-                            {order.shipping_provider === 'shiprocket' && (
-                              <button type="button" onClick={() => void createShipment(order)}>
-                                Create shipment
-                              </button>
-                            )}
-                          </div>
-                          {trackingResults[order.id] && (
-                            <small className="tracking-result">{trackingResults[order.id]}</small>
-                          )}
-                        </td>
+                        </th>
+                        <th>Order</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Total</th>
+                        <th>Payment</th>
+                        <th>Origin</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </article>
+                    </thead>
+                    <tbody>
+                      {pagedOrders.map((order) => (
+                        <tr key={order.id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select order ${order.id}`}
+                              checked={selectedOrders.includes(order.id)}
+                              onChange={(event) =>
+                                setSelectedOrders((current) =>
+                                  event.target.checked
+                                    ? [...current, order.id]
+                                    : current.filter((id) => id !== order.id),
+                                )
+                              }
+                            />
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="wc-order-link"
+                              onClick={() => setOpenOrderId(order.id)}
+                            >
+                              {order.id} {order.customer.firstName} {order.customer.lastName}
+                            </button>
+                            <button
+                              type="button"
+                              className="wc-preview"
+                              aria-label={`View order ${order.id}`}
+                              onClick={() => setOpenOrderId(order.id)}
+                            >
+                              ◉
+                            </button>
+                            <small>{order.customer.email}</small>
+                          </td>
+                          <td>
+                            {new Date(order.created_at).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                          </td>
+                          <td>
+                            <span className={`wc-status wc-status-${order.status}`}>
+                              {statusLabel(order.status)}
+                            </span>
+                          </td>
+                          <td>
+                            {formatMoney(order.amount_paise)}
+                            {order.coupon_code ? (
+                              <small>
+                                {order.coupon_code} · -{formatMoney(order.discount_paise)}
+                              </small>
+                            ) : null}
+                          </td>
+                          <td>{order.payment_method === 'razorpay' ? 'Razorpay' : 'Cash on delivery'}</td>
+                          <td>{order.customer_id ? 'Registered' : 'Direct'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </article>
+          )}
         </>
       )}
     </section>

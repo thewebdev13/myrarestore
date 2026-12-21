@@ -110,6 +110,57 @@
   margin-bottom: 12px;
 }
 
+.shop-price-values {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.shop-price-filter > label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.shop-price-filter input[type='range'] {
+  width: 100%;
+  accent-color: #c32128;
+}
+
+.shop-price-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.shop-price-inputs label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.shop-price-inputs input {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 1px solid #ddd8d3;
+  border-radius: 8px;
+  font: inherit;
+}
+
+.shop-price-reset {
+  margin-top: 10px;
+  color: #a51d24;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .shop-side-block ul {
   list-style: none;
   display: grid;
@@ -133,6 +184,71 @@
 .shop-side-block ul button.on {
   background: var(--ink);
   color: #fff;
+}
+
+.shop-category-filter ul button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.shop-filter-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.shop-category-filter ul button.on .shop-filter-count {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.shop-check-filter ul {
+  gap: 10px;
+}
+
+.shop-check-filter label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.shop-check-filter input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #c32128;
+  cursor: pointer;
+}
+
+.shop-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -6px 0 20px;
+}
+
+.shop-active-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid #d9e3ea;
+  border-radius: 999px;
+  background: #e8f0f5;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.shop-active-filter span {
+  font-size: 16px;
+  line-height: 1;
 }
 
 .shop-chips .chip {
@@ -385,6 +501,16 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  .shop-check-filter ul,
+  .shop-category-filter ul {
+    display: grid;
+    gap: 8px;
+  }
+
+  .shop-category-filter ul button {
+    width: 100%;
   }
 
   .shop-side-block ul button {

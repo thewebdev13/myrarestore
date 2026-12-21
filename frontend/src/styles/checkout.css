@@ -2,6 +2,25 @@
   padding-bottom: 64px;
 }
 
+.checkout-account-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 20px;
+  padding: 14px 18px;
+  border: 1px solid #eadfd4;
+  border-radius: 12px;
+  background: #faf7f3;
+  font-size: 14px;
+}
+
+.checkout-account-note a {
+  color: #c32128;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .checkout-head {
   margin: 8px 0 28px;
 }
