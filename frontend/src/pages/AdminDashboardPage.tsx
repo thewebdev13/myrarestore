@@ -1,7 +1,21 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch } from '../api'
 import MediaPicker from '../components/MediaPicker'
+import {
+  ArrowDownIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+  ArrowUpRightIcon,
+  CheckIcon,
+  ExternalLinkIcon,
+  IndianRupeeIcon,
+  LogOutIcon,
+  MenuIcon,
+  PencilIcon,
+  PlusIcon,
+  UserIcon,
+} from '../components/Icons'
 import { useHomeContent, type HeroSlide, type HomeContent } from '../context/HomeContentContext'
 import { useProductCatalog } from '../context/ProductCatalogContext'
 import AdminProductsPage from './AdminProductsPage'
@@ -24,6 +38,7 @@ type AdminUser = {
 
 type Section =
   | 'overview'
+  | 'profile'
   | 'home'
   | 'home-banners'
   | 'products-list'
@@ -237,6 +252,7 @@ function NavIcon({ name }: { name: NavIconName }) {
 
 const TITLES: Record<Section, string> = {
   overview: 'Dashboard',
+  profile: 'My Profile',
   home: 'Homepage sections',
   'home-banners': 'Banner carousel',
   'products-list': 'All Products',
@@ -266,6 +282,7 @@ const TITLES: Record<Section, string> = {
 
 const SUBTITLES: Record<Section, string> = {
   overview: 'Your store performance and shortcuts',
+  profile: 'Your admin account details',
   home: 'Edit homepage messaging and featured sections',
   'home-banners': 'Manage carousel slides shown on the storefront',
   'products-list': 'Browse, search, and edit your catalog',
@@ -342,6 +359,8 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
   const [notice, setNotice] = useState<string | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [stats, setStats] = useState<AdminStats | null>(null)
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const userMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setDraft(content)
@@ -361,6 +380,24 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!userMenuOpen) return
+    const handlePointerDown = (event: PointerEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+        setUserMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setUserMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [userMenuOpen])
 
   const updateSection = <K extends keyof HomeContent>(
     key: K,
@@ -419,6 +456,13 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
 
   const pageTitle =
     section === 'products-new' && editingProductSlug ? 'Edit Product' : TITLES[section]
+
+  const userInitial = user.email.slice(0, 1).toUpperCase()
+  const roleLabel = user.role === 'admin' ? 'Administrator' : 'Manager'
+  const signOut = () => {
+    setUserMenuOpen(false)
+    void onLogout()
+  }
 
   return (
     <div className="dashboard-shell">
@@ -514,7 +558,7 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
         <div className="dashboard-sidebar-footer">
           <Link to="/" target="_blank" rel="noreferrer" className="dashboard-footer-link">
             View storefront
-            <span aria-hidden="true">↗</span>
+            <ExternalLinkIcon />
           </Link>
           <button type="button" className="dashboard-footer-link" onClick={() => void onLogout()}>
             Sign out
@@ -531,19 +575,71 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
             aria-expanded={mobileNavOpen}
             onClick={() => setMobileNavOpen((open) => !open)}
           >
-            ☰
+            <MenuIcon />
           </button>
           <div className="dashboard-topbar-copy">
             <span className="dashboard-eyebrow">My Rare Store</span>
             <h1>{pageTitle}</h1>
             <p className="dashboard-topbar-sub">{SUBTITLES[section]}</p>
           </div>
-          <div className="dashboard-user">
-            <span>{user.email.slice(0, 1).toUpperCase()}</span>
-            <div>
-              <strong>{user.role === 'admin' ? 'Administrator' : 'Manager'}</strong>
-              <small>{user.email}</small>
-            </div>
+          <div className="dashboard-user-wrap" ref={userMenuRef}>
+            <button
+              type="button"
+              className="dashboard-user"
+              aria-haspopup="menu"
+              aria-expanded={userMenuOpen}
+              onClick={() => setUserMenuOpen((open) => !open)}
+            >
+              <span>{userInitial}</span>
+              {/* <div>
+                <strong>{roleLabel}</strong>
+                <small>{user.email}</small>
+              </div> */}
+              <svg
+                className="dashboard-user-caret"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3.5 6 8 10.5 12.5 6" />
+              </svg>
+            </button>
+            {userMenuOpen ? (
+              <div className="dashboard-user-menu" role="menu">
+                <div className="dashboard-user-menu-head">
+                  <span>{userInitial}</span>
+                  <div>
+                    <strong>{roleLabel}</strong>
+                    <small>{user.email}</small>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="dashboard-user-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false)
+                    selectSection('profile')
+                  }}
+                >
+                  <UserIcon />
+                  My Profile
+                </button>
+                <button
+                  type="button"
+                  className="dashboard-user-menu-item danger"
+                  role="menuitem"
+                  onClick={signOut}
+                >
+                  <LogOutIcon />
+                  Sign out
+                </button>
+              </div>
+            ) : null}
           </div>
         </header>
 
@@ -578,33 +674,39 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
 
               <div className="dashboard-stats">
                 <article>
-                  <span className="dashboard-stat-icon red">₹</span>
+                  <span className="dashboard-stat-icon red">
+                    <IndianRupeeIcon />
+                  </span>
                   <div>
                     <small>Completed revenue</small>
                     <strong>₹{((stats?.revenuePaise ?? 0) / 100).toLocaleString('en-IN')}</strong>
                   </div>
                   <button type="button" onClick={() => selectSection('orders-list')}>
-                    View orders →
+                    View orders <ArrowRightIcon className="admin-icon-inline" />
                   </button>
                 </article>
                 <article>
-                  <span className="dashboard-stat-icon amber">↗</span>
+                  <span className="dashboard-stat-icon amber">
+                    <ArrowUpRightIcon />
+                  </span>
                   <div>
                     <small>Orders</small>
                     <strong>{stats?.totalOrders ?? 0}</strong>
                   </div>
                   <button type="button" onClick={() => selectSection('orders-list')}>
-                    Manage →
+                    Manage <ArrowRightIcon className="admin-icon-inline" />
                   </button>
                 </article>
                 <article>
-                  <span className="dashboard-stat-icon green">✓</span>
+                  <span className="dashboard-stat-icon green">
+                    <CheckIcon />
+                  </span>
                   <div>
                     <small>Customers</small>
                     <strong>{stats?.customers ?? 0}</strong>
                   </div>
                   <button type="button" onClick={() => selectSection('settings-payment')}>
-                    Store settings →
+                    Store settings <ArrowRightIcon className="admin-icon-inline" />
                   </button>
                 </article>
               </div>
@@ -642,20 +744,28 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
                   </div>
                   <div className="dashboard-action-list">
                     <button type="button" onClick={() => selectSection('products-new')}>
-                      <span>＋</span>
+                      <span>
+                        <PlusIcon />
+                      </span>
                       <div>
                         <strong>Add a product</strong>
                         <small>Create a new catalog listing</small>
                       </div>
-                      <b>→</b>
+                      <b>
+                        <ArrowRightIcon />
+                      </b>
                     </button>
                     <button type="button" onClick={() => selectSection('home')}>
-                      <span>✎</span>
+                      <span>
+                        <PencilIcon />
+                      </span>
                       <div>
                         <strong>Update banner text</strong>
                         <small>Change your homepage hero</small>
                       </div>
-                      <b>→</b>
+                      <b>
+                        <ArrowRightIcon />
+                      </b>
                     </button>
                   </div>
                 </article>
@@ -893,6 +1003,32 @@ export default function AdminDashboardPage({ user, onLogout }: DashboardProps) {
           {section === 'settings-seo' && user.role === 'admin' && (
             <AdminSettingsPage section="seo" />
           )}
+
+          {section === 'profile' && (
+            <section className="dashboard-profile">
+              <div className="dashboard-profile-card">
+                <span className="dashboard-profile-avatar">{userInitial}</span>
+                <div className="dashboard-profile-head">
+                  <h2>{user.email}</h2>
+                  <span className="dashboard-profile-role">{roleLabel}</span>
+                </div>
+              </div>
+              <dl className="dashboard-profile-facts">
+                <div>
+                  <dt>Email</dt>
+                  <dd>{user.email}</dd>
+                </div>
+                <div>
+                  <dt>Role</dt>
+                  <dd>{roleLabel}</dd>
+                </div>
+                <div>
+                  <dt>Account ID</dt>
+                  <dd>{user.id}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
         </main>
       </div>
     </div>
@@ -990,7 +1126,7 @@ function HomeBannersEditor({
                   onClick={() => moveSlide(index, -1)}
                   disabled={index === 0}
                 >
-                  ↑
+                  <ArrowUpIcon />
                 </button>
                 <button
                   type="button"
@@ -998,7 +1134,7 @@ function HomeBannersEditor({
                   onClick={() => moveSlide(index, 1)}
                   disabled={index === sorted.length - 1}
                 >
-                  ↓
+                  <ArrowDownIcon />
                 </button>
                 <button
                   type="button"

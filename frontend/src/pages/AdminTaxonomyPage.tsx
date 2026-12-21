@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { apiFetch, apiResourceUrl } from '../api'
 import MediaPicker from '../components/MediaPicker'
 import RichTextEditor from '../components/RichTextEditor'
+import { EyeIcon, PencilIcon, TrashIcon } from '../components/Icons'
 import { categoryShopHref } from '../lib/shopPaths'
 import { descendantIds, flattenTaxonomyTree } from '../lib/taxonomyTree'
 import '../styles/admin-manage.css'
@@ -435,8 +436,10 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
                                 className="admin-text-button"
                                 target="_blank"
                                 rel="noreferrer"
+                                aria-label={`View ${singular}`}
+                                title="View"
                               >
-                                View
+                                <EyeIcon />
                               </Link>
                             ) : (
                               <Link
@@ -444,15 +447,35 @@ export default function AdminTaxonomyPage({ section = 'categories' }: { section?
                                 className="admin-text-button"
                                 target="_blank"
                                 rel="noreferrer"
+                                aria-label={`View ${singular}`}
+                                title="View"
                               >
-                                View
+                                <EyeIcon />
                               </Link>
                             )}
-                            <button type="button" className="admin-text-button" onClick={() => edit(item)}>
-                              Edit
+                            <span className="admin-table-sep" aria-hidden="true">
+                              |
+                            </span>
+                            <button
+                              type="button"
+                              className="admin-text-button"
+                              aria-label={`Edit ${singular}`}
+                              title="Edit"
+                              onClick={() => edit(item)}
+                            >
+                              <PencilIcon />
                             </button>
-                            <button type="button" className="admin-delete-button" onClick={() => void remove(item)}>
-                              Delete
+                            <span className="admin-table-sep" aria-hidden="true">
+                              |
+                            </span>
+                            <button
+                              type="button"
+                              className="admin-delete-button"
+                              aria-label={`Delete ${singular}`}
+                              title="Delete"
+                              onClick={() => void remove(item)}
+                            >
+                              <TrashIcon />
                             </button>
                           </div>
                         </td>

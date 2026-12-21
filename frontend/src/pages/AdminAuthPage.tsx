@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { apiFetch } from '../api'
-import { EyeIcon, EyeOffIcon } from '../components/Icons'
+import { apiFetch, setAdminUnauthorizedHandler } from '../api'
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon } from '../components/Icons'
 import AdminDashboardPage from './AdminDashboardPage'
 import '../styles/admin.css'
 
@@ -48,6 +48,14 @@ export default function AdminAuthPage() {
     void loadStatus()
   }, [loadStatus])
 
+  // Drop the admin session when any admin API call reports an expired/absent token.
+  useEffect(() => {
+    setAdminUnauthorizedHandler(() => {
+      setStatus((current) => (current?.user ? { ...current, user: null } : current))
+    })
+    return () => setAdminUnauthorizedHandler(null)
+  }, [])
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!status) return
@@ -90,7 +98,7 @@ export default function AdminAuthPage() {
   return (
     <main className="admin-auth-shell">
       <section className="admin-auth-card">
-        <Link to="/" className="admin-back">← Back to storefront</Link>
+        <Link to="/" className="admin-back"><ArrowLeftIcon /> Back to storefront</Link>
         <span className="admin-kicker">MY RARE STORE · ADMIN</span>
         <h1>{status?.needsAdminSetup ? 'Set up your admin account' : 'Admin sign in'}</h1>
         <p className="admin-auth-intro">

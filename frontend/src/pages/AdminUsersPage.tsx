@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { apiFetch } from '../api'
+import { CheckIcon } from '../components/Icons'
 import '../styles/admin-manage.css'
 
 type Role = 'admin' | 'manager' | 'customer'
@@ -214,7 +215,7 @@ export default function AdminUsersPage({ view: initialView = 'list', onViewChang
               <span className={`role-pill ${role}`}>{ROLE_LABELS[role]}</span>
               <ul>
                 {permissions[role].map((permission) => (
-                  <li key={permission}><b>✓</b>{permissionLabel(permission)}</li>
+                  <li key={permission}><b><CheckIcon /></b>{permissionLabel(permission)}</li>
                 ))}
               </ul>
             </section>

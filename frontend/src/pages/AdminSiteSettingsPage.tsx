@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch, apiResourceUrl } from '../api'
 import MediaPicker from '../components/MediaPicker'
+import { ArrowDownIcon, ArrowUpIcon, ExternalLinkIcon } from '../components/Icons'
 import {
   DEFAULT_SITE_SETTINGS,
   type SiteFooterColumn,
@@ -293,7 +294,7 @@ function useSiteSettingsForm() {
 function PreviewLink() {
   return (
     <Link to="/" target="_blank" rel="noreferrer" className="admin-secondary-button">
-      Preview storefront ↗
+      Preview storefront <ExternalLinkIcon />
     </Link>
   )
 }
@@ -610,10 +611,10 @@ function HeaderSection() {
                   actions={
                     <>
                       <button type="button" className="admin-text-button" onClick={() => moveNav(index, -1)}>
-                        ↑
+                        <ArrowUpIcon />
                       </button>
                       <button type="button" className="admin-text-button" onClick={() => moveNav(index, 1)}>
-                        ↓
+                        <ArrowDownIcon />
                       </button>
                       <button
                         type="button"

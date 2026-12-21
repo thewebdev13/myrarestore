@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { apiFetch } from '../api'
 import MediaPicker from '../components/MediaPicker'
 import RichTextEditor from '../components/RichTextEditor'
+import { ArrowDownIcon, ArrowUpIcon, EyeIcon, PencilIcon, TrashIcon } from '../components/Icons'
 import '../styles/admin-manage.css'
 import '../styles/admin-editor-layout.css'
 
@@ -344,25 +345,37 @@ export default function AdminPagesPage() {
                             <button
                               type="button"
                               className="admin-text-button"
+                              aria-label="Move section up"
+                              title="Move up"
                               disabled={index === 0}
                               onClick={() => moveSection(index, -1)}
                             >
-                              Up
+                              <ArrowUpIcon />
                             </button>
+                            <span className="admin-table-sep" aria-hidden="true">
+                              |
+                            </span>
                             <button
                               type="button"
                               className="admin-text-button"
+                              aria-label="Move section down"
+                              title="Move down"
                               disabled={index === draft.sections.length - 1}
                               onClick={() => moveSection(index, 1)}
                             >
-                              Down
+                              <ArrowDownIcon />
                             </button>
+                            <span className="admin-table-sep" aria-hidden="true">
+                              |
+                            </span>
                             <button
                               type="button"
                               className="admin-delete-button"
+                              aria-label="Remove section"
+                              title="Remove"
                               onClick={() => removeSection(section.key)}
                             >
-                              Remove
+                              <TrashIcon />
                             </button>
                           </div>
                         </div>
@@ -547,19 +560,39 @@ export default function AdminPagesPage() {
                     </td>
                     <td>
                       <div className="admin-table-actions">
-                        <button type="button" className="admin-text-button" onClick={() => startEdit(page)}>
-                          Edit
+                        <button
+                          type="button"
+                          className="admin-text-button"
+                          aria-label="Edit page"
+                          title="Edit"
+                          onClick={() => startEdit(page)}
+                        >
+                          <PencilIcon />
                         </button>
+                        <span className="admin-table-sep" aria-hidden="true">
+                          |
+                        </span>
                         <Link
                           to={`/page/${page.slug}`}
                           target="_blank"
                           rel="noreferrer"
                           className="admin-text-button"
+                          aria-label="View page"
+                          title="View"
                         >
-                          View
+                          <EyeIcon />
                         </Link>
-                        <button type="button" className="admin-delete-button" onClick={() => void remove(page)}>
-                          Delete
+                        <span className="admin-table-sep" aria-hidden="true">
+                          |
+                        </span>
+                        <button
+                          type="button"
+                          className="admin-delete-button"
+                          aria-label="Delete page"
+                          title="Delete"
+                          onClick={() => void remove(page)}
+                        >
+                          <TrashIcon />
                         </button>
                       </div>
                     </td>
