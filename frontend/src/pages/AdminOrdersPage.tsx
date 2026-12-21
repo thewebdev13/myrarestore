@@ -2,6 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { apiFetch } from '../api'
 import { statusLabel } from './AdminCommercePage'
 import AdminOrderEditPage, { type EditableOrder } from './AdminOrderEditPage'
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  IndianRupeeIcon,
+  PencilIcon,
+  TrashIcon,
+} from '../components/Icons'
 
 type Coupon = {
   id: number
@@ -504,7 +511,7 @@ export default function AdminOrdersPage({
                   </p>
                 </div>
                 <button type="button" className="admin-secondary-button" onClick={cancelCouponForm}>
-                  ← Back to list
+                  <ArrowLeftIcon /> Back to list
                 </button>
               </div>
               <form className="dashboard-home-form" onSubmit={saveCoupon}>
@@ -679,15 +686,26 @@ export default function AdminOrdersPage({
                           </td>
                           <td>
                             <div className="products-table-actions">
-                              <button type="button" onClick={() => editCoupon(coupon)}>
-                                Edit
-                              </button>
                               <button
                                 type="button"
-                                className="danger-link"
+                                className="admin-text-button"
+                                aria-label="Edit coupon"
+                                title="Edit"
+                                onClick={() => editCoupon(coupon)}
+                              >
+                                <PencilIcon />
+                              </button>
+                              <span className="products-table-sep" aria-hidden="true">
+                                |
+                              </span>
+                              <button
+                                type="button"
+                                className="admin-delete-button"
+                                aria-label="Delete coupon"
+                                title="Delete"
                                 onClick={() => void removeCoupon(coupon)}
                               >
-                                Delete
+                                <TrashIcon />
                               </button>
                             </div>
                           </td>
@@ -704,14 +722,18 @@ export default function AdminOrdersPage({
         <>
           <div className="dashboard-stats commerce-stats">
             <article>
-              <span className="dashboard-stat-icon red">↗</span>
+              <span className="dashboard-stat-icon red">
+                <ArrowUpRightIcon />
+              </span>
               <div>
                 <small>Total orders</small>
                 <strong>{orders.length}</strong>
               </div>
             </article>
             <article>
-              <span className="dashboard-stat-icon green">₹</span>
+              <span className="dashboard-stat-icon green">
+                <IndianRupeeIcon />
+              </span>
               <div>
                 <small>Paid revenue</small>
                 <strong>
@@ -732,7 +754,9 @@ export default function AdminOrdersPage({
               onBack={() => setOpenOrderId(null)}
               onSaved={(saved) =>
                 setOrders((current) =>
-                  current.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)),
+                  current.map((item) =>
+                    item.id === saved.id ? ({ ...item, ...saved } as Order) : item,
+                  ),
                 )
               }
               onNotice={setNotice}

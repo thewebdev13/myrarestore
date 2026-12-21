@@ -243,6 +243,27 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 100px;
+}
+
+.admin-table-actions .admin-text-button,
+.admin-table-actions .admin-delete-button {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+}
+
+.admin-table-actions svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.admin-table-sep {
+  color: #d3d3d9;
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
 }
 
 .admin-count-cell {

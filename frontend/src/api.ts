@@ -8,11 +8,22 @@ export function apiUrl(path: string) {
   return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
 }
 
-export function apiFetch(path: string, init?: RequestInit) {
-  return fetch(apiUrl(path), {
+let adminUnauthorizedHandler: (() => void) | null = null
+
+/** Register a callback invoked when an admin API call returns 401 (expired session). */
+export function setAdminUnauthorizedHandler(handler: (() => void) | null) {
+  adminUnauthorizedHandler = handler
+}
+
+export async function apiFetch(path: string, init?: RequestInit) {
+  const response = await fetch(apiUrl(path), {
     ...init,
     credentials: 'include',
   })
+  if (response.status === 401 && path.startsWith('/admin/')) {
+    adminUnauthorizedHandler?.()
+  }
+  return response
 }
 
 export function apiResourceUrl(url: string) {

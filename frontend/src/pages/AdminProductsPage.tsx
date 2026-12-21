@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch, apiResourceUrl } from '../api'
 import MediaPicker from '../components/MediaPicker'
+import { ArrowLeftIcon, EyeIcon, PencilIcon, TrashIcon } from '../components/Icons'
 import RichTextEditor from '../components/RichTextEditor'
 import TaxonomyChecklist from '../components/TaxonomyChecklist'
 import {
@@ -516,24 +517,36 @@ export default function AdminProductsPage({
                       <button
                         type="button"
                         className="admin-text-button"
+                        aria-label="Edit product"
+                        title="Edit"
                         onClick={() => onEditProduct?.(product.slug)}
                       >
-                        Edit
+                        <PencilIcon />
                       </button>
+                      <span className="products-table-sep" aria-hidden="true">
+                        |
+                      </span>
                       <Link
                         to={`/product/${product.slug}`}
                         target="_blank"
                         rel="noreferrer"
                         className="admin-text-button"
+                        aria-label="View product"
+                        title="View"
                       >
-                        View
+                        <EyeIcon />
                       </Link>
+                      <span className="products-table-sep" aria-hidden="true">
+                        |
+                      </span>
                       <button
                         type="button"
                         className="admin-delete-button"
+                        aria-label="Delete product"
+                        title="Delete"
                         onClick={() => void deleteProduct(product)}
                       >
-                        Delete
+                        <TrashIcon />
                       </button>
                     </div>
                   </td>
@@ -557,7 +570,7 @@ export default function AdminProductsPage({
           </p>
         </div>
         <button type="button" className="admin-secondary-button" onClick={resetForm}>
-          ← All products
+          <ArrowLeftIcon /> All products
         </button>
       </div>
 
@@ -1328,7 +1341,7 @@ export default function AdminProductsPage({
         </div>
         <div className="admin-topbar-actions">
           <Link to="/" className="admin-back">
-            ← Back to storefront
+            <ArrowLeftIcon /> Back to storefront
           </Link>
           <button type="button" className="admin-secondary-button" onClick={() => void logout()}>
             Sign out
