@@ -55,7 +55,6 @@ type Order = {
   customer_ip?: string
   trashed?: boolean
   billing?: Order['customer'] | null
-  custom_fields?: { name: string; value: string }[]
 }
 
 type CouponDraft = {
@@ -121,6 +120,7 @@ export default function AdminOrdersPage({
       label: 'Processing',
       match: (order: Order) => order.status === 'paid' || order.status === 'cod_confirmed',
     },
+    { id: 'completed', label: 'Completed', match: (order: Order) => order.status === 'completed' },
     { id: 'pending', label: 'Pending payment', match: (order: Order) => order.status === 'pending' },
     { id: 'cancelled', label: 'Cancelled', match: (order: Order) => order.status === 'cancelled' },
     { id: 'refunded', label: 'Refunded', match: (order: Order) => order.status === 'refunded' },
@@ -623,7 +623,7 @@ export default function AdminOrdersPage({
                 <strong>
                   {formatMoney(
                     orders
-                      .filter((order) => ['paid', 'cod_confirmed'].includes(order.status))
+                      .filter((order) => ['paid', 'cod_confirmed', 'completed'].includes(order.status))
                       .reduce((sum, order) => sum + order.amount_paise, 0),
                   )}
                 </strong>
@@ -693,6 +693,7 @@ export default function AdminOrdersPage({
                   <option value="">Bulk actions</option>
                   <option value="paid">Change status to processing (paid)</option>
                   <option value="cod_confirmed">Change status to COD confirmed</option>
+                  <option value="completed">Change status to completed</option>
                   <option value="pending">Change status to pending payment</option>
                   <option value="cancelled">Change status to cancelled</option>
                   <option value="refunded">Change status to refunded</option>

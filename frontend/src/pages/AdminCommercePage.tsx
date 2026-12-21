@@ -81,6 +81,7 @@ export function statusLabel(status: string) {
     pending: 'Pending payment',
     paid: 'Processing',
     cod_confirmed: 'Processing',
+    completed: 'Completed',
     failed: 'Failed',
     cancelled: 'Cancelled',
     refunded: 'Refunded',

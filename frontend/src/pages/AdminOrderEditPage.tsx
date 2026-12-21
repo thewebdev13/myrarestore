@@ -38,7 +38,6 @@ export type EditableOrder = {
   razorpay_payment_id?: string | null
   customer_ip?: string
   trashed?: boolean
-  custom_fields?: { name: string; value: string }[]
 }
 
 type Note = {
@@ -84,6 +83,15 @@ function dateParts(value: string) {
   }
 }
 
+function escapeHtml(value: unknown) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 function addressLines(address: OrderAddress) {
   const name = `${address.firstName ?? ''} ${address.lastName ?? ''}`.trim()
   const locality = [address.city, address.state, address.pin].filter(Boolean).join(', ')
@@ -127,9 +135,6 @@ export default function AdminOrderEditPage({
   const [billing, setBilling] = useState<OrderAddress>({ ...(order.billing || order.customer) })
   const [editingBilling, setEditingBilling] = useState(false)
   const [editingShipping, setEditingShipping] = useState(false)
-  const [customFields, setCustomFields] = useState(order.custom_fields ?? [])
-  const [showCustomForm, setShowCustomForm] = useState(false)
-  const [newField, setNewField] = useState({ name: '', value: '' })
   const [customers, setCustomers] = useState<CustomerOption[]>([])
   const [notes, setNotes] = useState<Note[]>([])
   const [noteText, setNoteText] = useState('')
@@ -146,7 +151,6 @@ export default function AdminOrderEditPage({
     setCustomerId(order.customer_id ? String(order.customer_id) : '')
     setShipping({ ...order.customer })
     setBilling({ ...(order.billing || order.customer) })
-    setCustomFields(order.custom_fields ?? [])
     setEditingBilling(false)
     setEditingShipping(false)
   }, [order])
@@ -171,7 +175,7 @@ export default function AdminOrderEditPage({
     const related = allOrders.filter(
       (item) => !item.trashed && (item.customer.email || '').toLowerCase() === email,
     )
-    const paid = related.filter((item) => ['paid', 'cod_confirmed'].includes(item.status))
+    const paid = related.filter((item) => ['paid', 'cod_confirmed', 'completed'].includes(item.status))
     return {
       orders: related.length,
       spent: paid.reduce((sum, item) => sum + item.amount_paise, 0),
@@ -198,7 +202,6 @@ export default function AdminOrderEditPage({
           customerId: customerId || null,
           customer: shipping,
           billing,
-          customFields,
           ...(typeof overrides.trashed === 'boolean' ? { trashed: overrides.trashed } : {}),
         }),
       })
@@ -258,9 +261,119 @@ export default function AdminOrderEditPage({
     setNotes((current) => current.filter((item) => item.id !== note.id))
   }
 
+  const printOrderSlip = () => {
+    const slipWindow = window.open('', '_blank', 'width=820,height=900')
+    if (!slipWindow) {
+      onError('Allow pop-ups for this site to print the order slip.')
+      return
+    }
+
+    const paymentName = order.payment_method === 'razorpay' ? 'Razorpay' : 'Cash on Delivery'
+    const addressHtml = (address: OrderAddress) => {
+      const lines = [
+        ...addressLines(address),
+        address.email ? `Email: ${address.email}` : '',
+        address.phone ? `Phone: ${address.phone}` : '',
+      ].filter(Boolean)
+      return lines.length
+        ? lines.map((line) => `<div>${escapeHtml(line)}</div>`).join('')
+        : '<div>—</div>'
+    }
+    const itemRows = order.items
+      .map((item) => {
+        const price = typeof item.pricePaise === 'number' ? item.pricePaise : null
+        return `<tr>
+          <td>${escapeHtml(item.name)}</td>
+          <td>${price === null ? '—' : escapeHtml(formatMoney(price))}</td>
+          <td>${escapeHtml(item.quantity)}</td>
+          <td>${price === null ? '—' : escapeHtml(formatMoney(price * item.quantity))}</td>
+        </tr>`
+      })
+      .join('')
+    const customerNotes = notes
+      .filter((note) => note.visibility === 'customer')
+      .map((note) => `<li>${escapeHtml(note.content)}</li>`)
+      .join('')
+
+    slipWindow.document.open()
+    slipWindow.document.write(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Order slip ${escapeHtml(order.id)}</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #171717; margin: 32px; font-size: 14px; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #171717; padding-bottom: 16px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 26px; }
+    h2 { margin: 0 0 8px; font-size: 16px; }
+    .meta { text-align: right; line-height: 1.6; }
+    .addresses { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border: 1px solid #ccc; padding: 8px 10px; text-align: left; }
+    th { background: #f4f4f4; }
+    td:nth-child(n+2), th:nth-child(n+2) { text-align: right; }
+    .totals { width: 320px; margin-left: auto; }
+    .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
+    .totals .grand { border-top: 1px solid #171717; font-weight: 700; margin-top: 4px; padding-top: 8px; }
+    .notes { margin-top: 24px; }
+    .toolbar { margin-bottom: 20px; }
+    .toolbar button { padding: 8px 16px; cursor: pointer; }
+    @media print { .toolbar { display: none; } body { margin: 0; } }
+  </style>
+</head>
+<body>
+  <div class="toolbar"><button type="button" onclick="window.print()">Print</button></div>
+  <header>
+    <div>
+      <h1>My Rare Store</h1>
+      <div>Order slip</div>
+    </div>
+    <div class="meta">
+      <div><strong>Order #${escapeHtml(order.id)}</strong></div>
+      <div>Date: ${escapeHtml(new Date(order.created_at).toLocaleString('en-IN'))}</div>
+      <div>Status: ${escapeHtml(statusLabel(status))}</div>
+      <div>Payment: ${escapeHtml(paymentName)}</div>
+      ${order.razorpay_payment_id ? `<div>Transaction ID: ${escapeHtml(order.razorpay_payment_id)}</div>` : ''}
+    </div>
+  </header>
+  <section class="addresses">
+    <div>
+      <h2>Billing address</h2>
+      ${addressHtml(billing)}
+    </div>
+    <div>
+      <h2>Shipping address</h2>
+      ${addressHtml(shipping)}
+    </div>
+  </section>
+  <table>
+    <thead>
+      <tr><th>Product</th><th>Price</th><th>Qty</th><th>Total</th></tr>
+    </thead>
+    <tbody>${itemRows || '<tr><td colspan="4">No items.</td></tr>'}</tbody>
+  </table>
+  <div class="totals">
+    <div><span>Items subtotal</span><span>${escapeHtml(formatMoney(order.subtotal_paise))}</span></div>
+    <div><span>Shipping</span><span>${escapeHtml(formatMoney(order.shipping_paise))}</span></div>
+    ${order.discount_paise > 0 ? `<div><span>Discount${order.coupon_code ? ` (${escapeHtml(order.coupon_code)})` : ''}</span><span>-${escapeHtml(formatMoney(order.discount_paise))}</span></div>` : ''}
+    <div class="grand"><span>Order total</span><span>${escapeHtml(formatMoney(order.amount_paise))}</span></div>
+  </div>
+  ${customerNotes ? `<section class="notes"><h2>Customer notes</h2><ul>${customerNotes}</ul></section>` : ''}
+</body>
+</html>`)
+    slipWindow.document.close()
+    slipWindow.focus()
+    slipWindow.setTimeout(() => slipWindow.print(), 250)
+    setAction('')
+  }
+
   const runAction = async () => {
     if (!action) {
       onError('Choose an action.')
+      return
+    }
+    if (action === 'print_slip') {
+      printOrderSlip()
       return
     }
     try {
@@ -358,6 +471,7 @@ export default function AdminOrderEditPage({
                     <option value="pending">Pending payment</option>
                     <option value="paid">Processing</option>
                     <option value="cod_confirmed">Processing (COD confirmed)</option>
+                    <option value="completed">Completed</option>
                     <option value="failed">Failed</option>
                     <option value="cancelled">Cancelled</option>
                     <option value="refunded">Refunded</option>
@@ -493,9 +607,9 @@ export default function AdminOrderEditPage({
               ) : null}
               <p><span>Order Total:</span><span>{formatMoney(order.amount_paise)}</span></p>
               <p className="wc-paid-line">
-                <span>{['paid', 'cod_confirmed'].includes(order.status) ? 'Paid:' : 'Order status:'}</span>
+                <span>{['paid', 'cod_confirmed', 'completed'].includes(order.status) ? 'Paid:' : 'Order status:'}</span>
                 <span>
-                  {['paid', 'cod_confirmed'].includes(order.status)
+                  {['paid', 'cod_confirmed', 'completed'].includes(order.status)
                     ? formatMoney(order.amount_paise)
                     : statusLabel(order.status)}
                 </span>
@@ -517,75 +631,6 @@ export default function AdminOrderEditPage({
             </div>
           </section>
 
-          <section className="wc-panel">
-            <h3>Custom Fields</h3>
-            {customFields.length === 0 ? (
-              <p className="wc-muted">No custom fields.</p>
-            ) : (
-              <table className="wc-items-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Value</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {customFields.map((field, index) => (
-                    <tr key={`${field.name}-${index}`}>
-                      <td>{field.name}</td>
-                      <td>{field.value}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="wc-text-button"
-                          onClick={() =>
-                            setCustomFields((current) => current.filter((_, itemIndex) => itemIndex !== index))
-                          }
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            {showCustomForm ? (
-              <div className="wc-custom-form">
-                <input
-                  placeholder="Name"
-                  value={newField.name}
-                  onChange={(event) => setNewField({ ...newField, name: event.target.value })}
-                />
-                <input
-                  placeholder="Value"
-                  value={newField.value}
-                  onChange={(event) => setNewField({ ...newField, value: event.target.value })}
-                />
-                <button
-                  type="button"
-                  className="wc-secondary-button"
-                  onClick={() => {
-                    if (!newField.name.trim()) return
-                    setCustomFields((current) => [...current, { ...newField, name: newField.name.trim() }])
-                    setNewField({ name: '', value: '' })
-                    setShowCustomForm(false)
-                  }}
-                >
-                  Add Custom Field
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="wc-secondary-button"
-                onClick={() => setShowCustomForm(true)}
-              >
-                Add Custom Field
-              </button>
-            )}
-          </section>
         </div>
 
         <aside className="wc-edit-sidebar">
@@ -600,6 +645,7 @@ export default function AdminOrderEditPage({
                 <option value="">Choose an action...</option>
                 <option value="email_invoice">Email invoice / order details to customer</option>
                 <option value="resend_notification">Resend new order notification</option>
+                <option value="print_slip">Print order slip</option>
               </select>
               <button type="button" className="wc-secondary-button" onClick={() => void runAction()}>
                 ›

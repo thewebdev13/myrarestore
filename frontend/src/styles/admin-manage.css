@@ -546,7 +546,8 @@
 }
 
 .wc-status-paid,
-.wc-status-cod_confirmed {
+.wc-status-cod_confirmed,
+.wc-status-completed {
   background: #c6e1c6;
   color: #2f5d2f;
 }

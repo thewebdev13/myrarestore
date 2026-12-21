@@ -1664,10 +1664,10 @@ app.get('/api/admin/stats', requireStaff, requirePermission('dashboard:view'), a
     pool.query(`
       SELECT COUNT(*)::int AS total_orders,
              COUNT(*) FILTER (
-               WHERE status IN ('paid', 'cod_confirmed')
+               WHERE status IN ('paid', 'cod_confirmed', 'completed')
              )::int AS completed_orders,
              COALESCE(SUM(amount_paise) FILTER (
-               WHERE status IN ('paid', 'cod_confirmed')
+               WHERE status IN ('paid', 'cod_confirmed', 'completed')
              ), 0)::bigint AS revenue_paise,
              COALESCE(SUM(discount_paise), 0)::bigint AS discounts_paise
         FROM orders
@@ -1808,7 +1808,7 @@ app.delete('/api/admin/orders/:id/notes/:noteId', requireStaff, requirePermissio
 })
 
 app.put('/api/admin/orders/:id', requireStaff, requirePermission('orders:manage'), async (req, res) => {
-  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'failed', 'cancelled', 'refunded']
+  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'completed', 'failed', 'cancelled', 'refunded']
   const status = req.body?.status
   if (!allowedStatuses.includes(status)) {
     return res.status(400).json({ error: 'Order status is invalid.' })
@@ -1965,7 +1965,7 @@ app.post('/api/admin/orders/bulk', requireStaff, requirePermission('orders:manag
     ? req.body.ids.filter((id) => typeof id === 'string' && id.length <= 80)
     : []
   const status = req.body?.status
-  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'failed', 'cancelled', 'refunded']
+  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'completed', 'failed', 'cancelled', 'refunded']
   if (ids.length === 0 || ids.length > 500) {
     return res.status(400).json({ error: 'Select at least one order.' })
   }
@@ -2057,7 +2057,7 @@ app.get('/api/admin/customers', requireStaff, requirePermission('orders:manage')
     if (!customer.lastName && details.lastName) customer.lastName = details.lastName
     customer.orders += 1
     customer.orderIds.push(order.id)
-    if (['paid', 'cod_confirmed'].includes(order.status)) customer.spentPaise += order.amount_paise
+    if (['paid', 'cod_confirmed', 'completed'].includes(order.status)) customer.spentPaise += order.amount_paise
     if (!customer.lastOrderAt || new Date(order.created_at) > new Date(customer.lastOrderAt)) {
       customer.lastOrderAt = order.created_at
     }
@@ -2088,7 +2088,7 @@ app.get('/api/admin/reports', requireStaff, requirePermission('orders:manage'), 
        FROM orders
       ORDER BY created_at DESC`,
   )
-  const revenueStatuses = new Set(['paid', 'cod_confirmed'])
+  const revenueStatuses = new Set(['paid', 'cod_confirmed', 'completed'])
   const byStatus = {}
   const byPayment = {}
   const byDay = new Map()
@@ -2207,7 +2207,7 @@ app.get(
 )
 
 app.patch('/api/admin/orders/:id/status', requireStaff, requirePermission('orders:manage'), async (req, res) => {
-  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'failed', 'cancelled', 'refunded']
+  const allowedStatuses = ['pending', 'paid', 'cod_confirmed', 'completed', 'failed', 'cancelled', 'refunded']
   if (!allowedStatuses.includes(req.body?.status)) {
     return res.status(400).json({ error: 'Order status is invalid.' })
   }

@@ -183,7 +183,7 @@ async function initializeDatabase() {
   await pool.query(`
     ALTER TABLE orders
       ADD CONSTRAINT orders_status_check
-      CHECK (status IN ('pending', 'paid', 'cod_confirmed', 'failed', 'cancelled', 'refunded'))
+      CHECK (status IN ('pending', 'paid', 'cod_confirmed', 'completed', 'failed', 'cancelled', 'refunded'))
   `)
 
   await pool.query(`
