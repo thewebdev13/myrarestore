@@ -277,7 +277,6 @@ a.account-back {
   display: grid;
   width: 58px;
   height: 58px;
-  margin-bottom: 12px;
   place-items: center;
   border-radius: 50%;
   color: #fff;
