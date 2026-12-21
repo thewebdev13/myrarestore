@@ -7,7 +7,7 @@ import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import { useCart } from '../context/CartContext'
 import { useProductCatalog } from '../context/ProductCatalogContext'
-import { categoryShopHref } from '../lib/shopPaths'
+import { categoryShopHref, productMatchesCategory, slugifyCategory } from '../lib/shopPaths'
 import '../styles/mockup.css'
 import '../styles/shop.css'
 
@@ -23,9 +23,11 @@ type SortId = (typeof SORTS)[number]['id']
 const PAGE_SIZE = 12
 
 type ShopCategory = {
+  id?: number
   slug: string
   name: string
   label: string
+  parentId?: number | null
 }
 
 type ShopTag = {
@@ -88,8 +90,11 @@ export default function ShopPage() {
     const fromProducts = Array.from(
       new Map(
         products.map((product) => [
-          product.category,
-          { slug: product.category, label: product.categoryLabel || product.category },
+          slugifyCategory(product.category),
+          {
+            slug: slugifyCategory(product.category),
+            label: product.categoryLabel?.split('·')[0].trim() || product.category,
+          },
         ]),
       ).values(),
     )
@@ -154,10 +159,8 @@ export default function ShopPage() {
     }
 
     if (activeCategory) {
-      list = list.filter(
-        (product) =>
-          product.category === activeCategory ||
-          (product.categories ?? []).includes(activeCategory),
+      list = list.filter((product) =>
+        productMatchesCategory(product, activeCategory, taxonomyCategories),
       )
     }
 
@@ -187,7 +190,7 @@ export default function ShopPage() {
     }
 
     return list
-  }, [activeChip, activeCategory, query, sort, products])
+  }, [activeChip, activeCategory, query, sort, products, taxonomyCategories])
 
   // The page resets to 1 whenever the result set changes (filter/category/query/sort).
   const resultKey = `${activeChip}|${activeCategory}|${query}|${sort}`
@@ -205,7 +208,9 @@ export default function ShopPage() {
   }
 
   const activeCategoryLabel =
-    categoryOptions.find((item) => item.slug === activeCategory)?.label ||
+    categoryOptions.find(
+      (item) => slugifyCategory(item.slug) === slugifyCategory(activeCategory),
+    )?.label ||
     activeCategory ||
     'Shop All'
 
