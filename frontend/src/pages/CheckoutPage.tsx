@@ -225,7 +225,7 @@ export default function CheckoutPage() {
       setBusy(false)
       return
     }
-    const customer = {
+    const customerPayload = {
       email: details.email.trim(),
       phone: details.phone.trim(),
       firstName: details.firstName.trim(),
@@ -249,7 +249,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           paymentMethod: payment,
           couponCode: couponCode.trim() || undefined,
-          customer,
+          customer: customerPayload,
           items,
         }),
       })
@@ -291,9 +291,9 @@ export default function CheckoutPage() {
         description: `Order ${result.order.id}`,
         order_id: result.order.razorpay_order_id,
         prefill: {
-          name: `${customer.firstName} ${customer.lastName}`,
-          email: customer.email,
-          contact: customer.phone,
+          name: `${customerPayload.firstName} ${customerPayload.lastName}`,
+          email: customerPayload.email,
+          contact: customerPayload.phone,
         },
         theme: { color: '#c32128' },
         handler: async (paymentResponse) => {
