@@ -103,10 +103,6 @@ export default function AdminOrdersPage({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [fulfillmentDrafts, setFulfillmentDrafts] = useState<
-    Record<string, { status: string; trackingNumber: string }>
-  >({})
-  const [trackingResults, setTrackingResults] = useState<Record<string, string>>({})
   const [statusFilter, setStatusFilter] = useState('all')
   const [orderSearch, setOrderSearch] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
@@ -233,17 +229,6 @@ export default function AdminOrdersPage({
       if (!couponsResponse.ok) throw new Error(await readError(couponsResponse))
       const loadedOrders = (await ordersResponse.json()) as Order[]
       setOrders(loadedOrders)
-      setFulfillmentDrafts(
-        Object.fromEntries(
-          loadedOrders.map((order) => [
-            order.id,
-            {
-              status: order.fulfillment_status,
-              trackingNumber: order.tracking_number ?? '',
-            },
-          ]),
-        ),
-      )
       setCoupons((await couponsResponse.json()) as Coupon[])
       setError(null)
     } catch (cause) {
@@ -346,107 +331,6 @@ export default function AdminOrdersPage({
       setNotice('Coupon deleted.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not delete coupon.')
-    }
-  }
-
-  const updateOrderStatus = async (order: Order, status: string) => {
-    try {
-      const response = await apiFetch(`/admin/orders/${order.id}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      })
-      if (!response.ok) throw new Error(await readError(response))
-      setOrders((current) =>
-        current.map((item) => (item.id === order.id ? { ...item, status } : item)),
-      )
-      setNotice(`Order ${order.id} updated.`)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update order.')
-    }
-  }
-
-  const updateFulfillment = async (order: Order) => {
-    const draft = fulfillmentDrafts[order.id]
-    if (!draft) return
-    try {
-      const response = await apiFetch(`/admin/orders/${order.id}/fulfillment`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
-      })
-      if (!response.ok) throw new Error(await readError(response))
-      const updated = (await response.json()) as {
-        fulfillment_status: string
-        tracking_number: string | null
-      }
-      setOrders((current) =>
-        current.map((item) =>
-          item.id === order.id
-            ? {
-                ...item,
-                fulfillment_status: updated.fulfillment_status,
-                tracking_number: updated.tracking_number,
-              }
-            : item,
-        ),
-      )
-      setNotice(`Fulfillment for ${order.id} updated.`)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update fulfillment.')
-    }
-  }
-
-  const createShipment = async (order: Order) => {
-    try {
-      const response = await apiFetch(`/admin/orders/${order.id}/ship`, { method: 'POST' })
-      if (!response.ok) throw new Error(await readError(response))
-      const updated = (await response.json()) as {
-        fulfillment_status: string
-        shipping_provider: string
-        tracking_number: string
-      }
-      setOrders((current) =>
-        current.map((item) =>
-          item.id === order.id
-            ? {
-                ...item,
-                fulfillment_status: updated.fulfillment_status,
-                shipping_provider: updated.shipping_provider,
-                tracking_number: updated.tracking_number,
-              }
-            : item,
-        ),
-      )
-      setFulfillmentDrafts((current) => ({
-        ...current,
-        [order.id]: {
-          status: updated.fulfillment_status,
-          trackingNumber: updated.tracking_number,
-        },
-      }))
-      setNotice(`Shipment created for ${order.id}.`)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create shipment.')
-    }
-  }
-
-  const loadTracking = async (order: Order) => {
-    try {
-      const response = await apiFetch(`/admin/orders/${order.id}/tracking`)
-      if (!response.ok) throw new Error(await readError(response))
-      const result = (await response.json()) as {
-        trackingNumber: string
-        provider: string
-        tracking?: unknown
-      }
-      const summary =
-        result.provider === 'manual'
-          ? `Manual tracking: ${result.trackingNumber}`
-          : `Shiprocket: ${result.trackingNumber}`
-      setTrackingResults((current) => ({ ...current, [order.id]: summary }))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load tracking.')
     }
   }
 
