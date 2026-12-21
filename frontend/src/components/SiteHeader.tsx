@@ -318,7 +318,7 @@ export default function SiteHeader() {
               }}
             >
               <CartIcon />
-              <span className="badge">{cartCount}</span>
+              {cartCount > 0 ? <span className="badge">{cartCount}</span> : null}
             </button>
           </div>
         </div>

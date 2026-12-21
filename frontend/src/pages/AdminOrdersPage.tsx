@@ -746,7 +746,6 @@ export default function AdminOrdersPage({
               </div>
             </article>
           </div>
-
           {openOrder ? (
             <AdminOrderEditPage
               order={openOrder as EditableOrder}

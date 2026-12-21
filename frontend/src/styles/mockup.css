@@ -99,8 +99,8 @@
   .account-icon-btn { border: 1px solid var(--line); }
   .account-avatar {
     display: grid;
-    width: 22px;
-    height: 22px;
+    width: 35px;
+    height: 35px;
     place-items: center;
     border-radius: 50%;
     color: #fff;
